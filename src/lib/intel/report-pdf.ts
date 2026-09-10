@@ -135,9 +135,12 @@ function drawGraph(ctx: Ctx, c: Investigation) {
     else if (n.kind === "suspect") doc.setFillColor(214, 69, 65);
     else if (n.kind === "mixer") doc.setFillColor(230, 126, 34);
     else doc.setFillColor(90, 130, 160);
-    doc.circle(x, y, 5, "F");
-    doc.setFont("helvetica", "normal").setFontSize(6.5).setTextColor(60);
-    doc.text(String(n.label).slice(0, 22), x, y - 8, { align: "center" });
+    doc.circle(x, y, 4.5, "F");
+    const keyNode = n.kind === "suspect" || n.kind === "vasp" || n.kind === "mixer" || n.kind === "bridge";
+    if (keyNode || nodes.length <= 10) {
+      doc.setFont("helvetica", "normal").setFontSize(6.5).setTextColor(60);
+      doc.text(String(n.label).slice(0, 22), x, y - 8, { align: "center" });
+    }
   }
   doc.setTextColor(20);
   ctx.y = y0 + boxH + 12;
