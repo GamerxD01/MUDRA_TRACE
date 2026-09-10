@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { BuiltLiveCase } from "./live/build";
 import type { Investigation, Transaction, VaspRequest } from "./types";
+import type { Json } from "@/integrations/supabase/types";
 
 /**
  * Shared case store. Every traced case, its transactions, notes, requests and
@@ -40,7 +41,7 @@ export async function saveCase(built: BuiltLiveCase): Promise<void> {
     opened: inv.opened,
     updated: inv.updated,
     amount_usd: inv.amountUsd,
-    payload: payload as unknown as Record<string, unknown>,
+    payload: payload as unknown as Json,
   });
   if (error) throw new Error(error.message);
 
@@ -141,7 +142,7 @@ export async function updateCaseStatus(id: string, status: Investigation["status
     .update({
       status,
       updated: new Date().toISOString(),
-      payload: payload as Record<string, unknown>,
+      payload: payload as Json,
     })
     .eq("id", id);
   if (error) throw new Error(error.message);
@@ -193,7 +194,7 @@ export async function saveRequest(req: VaspRequest) {
     id: req.id,
     case_id: req.caseId,
     status: req.status,
-    payload: req as unknown as Record<string, unknown>,
+    payload: req as unknown as Json,
     created_at: req.created,
   });
   if (error) throw new Error(error.message);
