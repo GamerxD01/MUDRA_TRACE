@@ -53,7 +53,7 @@ export function WalletTracking({ c }: { c: Investigation }) {
     <div className="grid gap-5 xl:grid-cols-2">
       <Panel
         title="Wallets you can watch"
-        actions={
+        action={
           <button
             onClick={() => void sweepTracked(true)}
             disabled={busy || tracked.length === 0}
@@ -112,7 +112,7 @@ export function WalletTracking({ c }: { c: Investigation }) {
 
       <Panel
         title="Live activity"
-        actions={
+        action={
           <span className="mono text-[0.6875rem] text-muted-foreground">
             {lastSweep ? `checked ${utc(lastSweep)}` : "not checked yet"}
           </span>
