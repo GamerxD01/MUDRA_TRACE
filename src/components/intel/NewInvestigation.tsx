@@ -113,7 +113,7 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
         investigator: officer.trim() || "Investigating Officer",
         ...(notes.trim() ? { note: notes.trim() } : {}),
       });
-      addLiveCase(built);
+      await addLiveCase(built);
       setStage(LIVE_STAGES.length);
       setResult({
         caseId: built.investigation.id,
