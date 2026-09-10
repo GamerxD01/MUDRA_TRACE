@@ -7,7 +7,6 @@ import { setActiveCase, useActiveCase, useAlerts, useCases, useFeed, useStats } 
 import { chainHealth } from "@/lib/intel/live/health.functions";
 import { Meter, Mono, PageHeader, Panel, RiskChip, StatTile, Tag } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
-import { NewInvestigation } from "@/components/intel/NewInvestigation";
 import { EmptyState } from "@/components/intel/EmptyState";
 import { severityBg, statusTone, usd } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
@@ -91,7 +90,7 @@ function CommandCenter() {
           bodyClassName="p-0"
         >
           {cases.length === 0 ? (
-            <p className="p-4 text-xs text-muted-foreground">No cases open.</p>
+            <p className="panel-empty p-4 text-xs text-muted-foreground">No cases open.</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
@@ -153,7 +152,7 @@ function CommandCenter() {
           bodyClassName="p-0"
         >
           {feed.length === 0 ? (
-            <p className="p-4 text-xs text-muted-foreground">
+            <p className="panel-empty p-4 text-xs text-muted-foreground">
               Activity appears here as traces complete.
             </p>
           ) : (
@@ -192,7 +191,7 @@ function CommandCenter() {
       <div className="grid gap-5 xl:grid-cols-3">
         <Panel title="Priority alerts" bodyClassName="p-0" className="xl:col-span-1">
           {alerts.length === 0 ? (
-            <p className="p-4 text-xs text-muted-foreground">No detections raised.</p>
+            <p className="panel-empty p-4 text-xs text-muted-foreground">No detections raised.</p>
           ) : (
             <ul>
               {alerts.slice(0, 5).map((a) => (
@@ -221,7 +220,7 @@ function CommandCenter() {
 
         <Panel title="Provider ingestion status" className="xl:col-span-1">
           {!networks ? (
-            <p className="text-xs text-muted-foreground">Probing chain data providers…</p>
+            <p className="panel-empty text-xs text-muted-foreground">Probing chain data providers…</p>
           ) : (
             <ul className="space-y-2.5">
               {networks.map((n) => (
@@ -261,7 +260,7 @@ function CommandCenter() {
 
         <Panel title="Current case snapshot" className="xl:col-span-1">
           {!activeCase ? (
-            <p className="text-xs text-muted-foreground">Select or run a case to see its snapshot.</p>
+            <p className="panel-empty text-xs text-muted-foreground">Select or run a case to see its snapshot.</p>
           ) : (
             <>
               <div className="flex items-start justify-between">
