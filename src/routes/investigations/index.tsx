@@ -4,6 +4,7 @@ import { shortAddr } from "@/lib/intel/data";
 import { setActiveCase, useCases } from "@/lib/intel/store";
 import { Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
+import { EmptyState } from "@/components/intel/EmptyState";
 import { statusTone, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 
@@ -53,9 +54,11 @@ function Investigations() {
       <PageHeader
         eyebrow="Case management"
         title="Investigations"
-        description="All active and archived cryptocurrency investigations assigned to this unit."
+        description="Every case here was opened by tracing a real wallet on-chain."
         actions={<NewInvestigation />}
       />
+
+      {cases.length === 0 ? <EmptyState title="No cases open" /> : null}
 
       <div className="flex flex-wrap items-center gap-2">
         <input

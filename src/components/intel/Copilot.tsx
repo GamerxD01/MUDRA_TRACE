@@ -79,7 +79,7 @@ export function Copilot({ activeCase }: { activeCase: Investigation }) {
   const [log, setLog] = useState<{ role: "user" | "copilot"; text: string }[]>([
     {
       role: "copilot",
-      text: `Copilot attached to ${activeCase.id}. Grounded on simulated case data only — no external model calls.`,
+      text: `Copilot attached to ${activeCase.id}. Grounded strictly on the live chain data retrieved for this case — no external model calls.`,
     },
   ]);
 

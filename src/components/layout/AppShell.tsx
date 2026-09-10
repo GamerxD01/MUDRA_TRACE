@@ -18,8 +18,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { mockAlerts, networkStatus } from "@/lib/intel/data";
-import { hydrateLiveCases, useActiveCase } from "@/lib/intel/store";
+import { hydrateLiveCases, useActiveCase, useAlerts, useCases } from "@/lib/intel/store";
 import { CommandPalette } from "@/components/intel/CommandPalette";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
 
@@ -46,8 +45,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     hydrateLiveCases();
   }, []);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const openAlerts = mockAlerts.filter((a) => !a.ack).length;
-  const degraded = networkStatus.filter((n) => n.status !== "CONNECTED").length;
+  const alerts = useAlerts();
+  const cases = useCases();
+  const openAlerts = alerts.filter((a) => !a.ack).length;
 
   return (
     <div className="flex min-h-screen">
@@ -102,21 +102,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="space-y-2 border-t border-sidebar-border p-3">
           <div className="rounded-sm border border-border bg-surface/60 p-2.5">
             <div className="label-xs text-[0.5625rem]">Current case</div>
-            <Link
-              to="/investigations/$caseId"
-              params={{ caseId: activeCase.id }}
-              className="mono mt-0.5 block text-xs text-primary hover:underline"
-            >
-              {activeCase.id}
-            </Link>
-            <div className="truncate text-[0.6875rem] text-muted-foreground">{activeCase.type}</div>
+            {activeCase ? (
+              <>
+                <Link
+                  to="/investigations/$caseId"
+                  params={{ caseId: activeCase.id }}
+                  className="mono mt-0.5 block text-xs text-primary hover:underline"
+                >
+                  {activeCase.id}
+                </Link>
+                <div className="truncate text-[0.6875rem] text-muted-foreground">{activeCase.type}</div>
+              </>
+            ) : (
+              <div className="mt-0.5 text-[0.6875rem] text-muted-foreground">No active trace</div>
+            )}
           </div>
-          <div className="flex items-center justify-between rounded-sm border border-border bg-surface/60 px-2.5 py-2 text-[0.6875rem]">
-            <span className="text-muted-foreground">Chain APIs</span>
-            <span className={degraded ? "text-medium" : "text-low"}>
-              {networkStatus.length - degraded}/{networkStatus.length} OK
-            </span>
-          </div>
+          <Link
+            to="/integrations"
+            className="flex items-center justify-between rounded-sm border border-border bg-surface/60 px-2.5 py-2 text-[0.6875rem] hover:border-primary/40"
+          >
+            <span className="text-muted-foreground">Open cases</span>
+            <span className="mono text-primary">{cases.length}</span>
+          </Link>
           <div className="flex items-center gap-2 rounded-sm border border-border bg-surface/60 px-2.5 py-2">
             <div className="grid size-7 place-items-center rounded-sm bg-primary/15 text-[0.625rem] font-semibold text-primary">
               RC
@@ -141,8 +148,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               CTRL K
             </kbd>
           </button>
-          <span className="hidden items-center gap-1.5 rounded-sm border border-medium/40 bg-medium/10 px-2 py-1 text-[0.625rem] font-semibold tracking-wider text-medium lg:flex">
-            SIMULATED INVESTIGATION DATA
+          <span className="hidden items-center gap-1.5 rounded-sm border border-low/40 bg-low/10 px-2 py-1 text-[0.625rem] font-semibold tracking-wider text-low lg:flex">
+            LIVE CHAIN DATA
           </span>
           <span className="hidden items-center gap-1.5 text-[0.6875rem] text-muted-foreground md:flex">
             <span className="size-1.5 animate-pulse rounded-full bg-low" />

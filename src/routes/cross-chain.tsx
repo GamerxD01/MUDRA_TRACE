@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
+import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
 import { Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
+import { EmptyState } from "@/components/intel/EmptyState";
 import { usd, utc } from "@/lib/intel/format";
 
 export const Route = createFileRoute("/cross-chain")({
@@ -23,6 +24,19 @@ export const Route = createFileRoute("/cross-chain")({
 function CrossChain() {
   const c = useActiveCase();
   const cases = useCases();
+  if (!c) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Cross-chain"
+          title="Cross-Chain Intelligence"
+          description="Bridge and swap legs matched by value correspondence and timing."
+        />
+        <EmptyState title="No cross-chain activity" detail="Trace a wallet first — bridge and swap exposure is detected from its real transfers." />
+      </>
+    );
+  }
+
   const hops = c.crossChain;
 
   return (

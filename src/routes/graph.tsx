@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
+import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
 import { PageHeader } from "@/components/intel/primitives";
 import { FlowGraph } from "@/components/intel/FlowGraph";
 import { Copilot } from "@/components/intel/Copilot";
+import { EmptyState } from "@/components/intel/EmptyState";
 
 export const Route = createFileRoute("/graph")({
   head: () => ({
@@ -23,6 +24,20 @@ export const Route = createFileRoute("/graph")({
 function GraphPage() {
   const activeCase = useActiveCase();
   const cases = useCases();
+
+  if (!activeCase) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Graph analytics"
+          title="Fund Flow Graph"
+          description="Interactive transaction graph with tracing to the nearest deposit-accepting VASP."
+        />
+        <EmptyState title="No graph yet" detail="Trace a wallet to build its fund-flow graph from real counterparties." />
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader

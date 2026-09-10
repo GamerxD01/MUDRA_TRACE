@@ -3,9 +3,10 @@ import { useState } from "react";
 import { FileDown, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
-import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
+import { setActiveCase, useActiveCase, useCaseTransactions, useCases } from "@/lib/intel/store";
 import { Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/intel/EmptyState";
 import { usd, utc } from "@/lib/intel/format";
 
 export const Route = createFileRoute("/reports")({
@@ -28,8 +29,23 @@ function Reports() {
   const c = useActiveCase();
   const cases = useCases();
   const [generated, setGenerated] = useState(true);
+  const txs = useCaseTransactions(c?.id ?? null);
+
+  if (!c) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Reporting"
+          title="Investigation Report Generator"
+          description="Compiles traced evidence into a single investigation-ready document."
+        />
+        <EmptyState title="Nothing to report" detail="Trace a wallet and its report is compiled from the retrieved on-chain evidence." />
+      </>
+    );
+  }
+
   const top = c.attributions[0];
-  const txs = txForCase(c.id);
+  const maxUsd = txs.length ? Math.max(...txs.map((t) => t.usd)) : 0;
 
   return (
     <>
@@ -83,7 +99,7 @@ function Reports() {
               </div>
               <div className="flex flex-col items-end gap-1.5">
                 <Tag tone="primary">CLASSIFIED — RESTRICTED</Tag>
-                <Tag>SIMULATED DATA</Tag>
+                <Tag>LIVE CHAIN DATA</Tag>
               </div>
             </div>
           </div>
@@ -116,7 +132,7 @@ function Reports() {
               <p className="text-muted-foreground">
                 {txs.length} transactions were indexed for this case across{" "}
                 {new Set(txs.map((t) => t.counterparty)).size} counterparties. The highest-value single
-                movement was {usd(Math.max(...txs.map((t) => t.usd)))}.
+                movement was {usd(maxUsd)}.
               </p>
             </Section>
 
@@ -207,9 +223,12 @@ function Reports() {
 
             <Section title="12. Technical appendix">
               <p className="text-muted-foreground">
-                Data source: TRACE-X simulated intelligence provider. Normalization engine v2.4, graph
-                analytics v3.1, attribution model v1.8 (weighted evidence), risk engine v2.0. All
-                timestamps UTC.
+                Data sources: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid
+                (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved {utc(c.updated)}.
+                Balances, transfers and counterparties are as reported by those sources. Entity
+                attribution is matched against a curated public registry of exchange, mixer and bridge
+                addresses; attribution confidence, risk scores and typology detections are TRACE-X
+                computations over that data, not third-party intelligence feeds. All timestamps UTC.
               </p>
             </Section>
           </div>

@@ -1,10 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
-import {
-  demoCase,
-  shortAddr,
-} from "@/lib/intel/data";
+import { shortAddr } from "@/lib/intel/data";
 import type { Transaction } from "@/lib/intel/types";
 import { useActiveCase, useCaseTransactions, useLiveMeta, useWallet } from "@/lib/intel/store";
 import {
@@ -19,12 +16,13 @@ import {
 } from "@/components/intel/primitives";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Copilot } from "@/components/intel/Copilot";
+import { EmptyState } from "@/components/intel/EmptyState";
 import { amount, severityBg, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/wallet")({
   validateSearch: (s: Record<string, unknown>) => ({
-    address: typeof s["address"] === "string" ? (s["address"] as string) : demoCase.primaryWallet,
+    address: typeof s["address"] === "string" ? (s["address"] as string) : "",
   }),
   head: () => ({
     meta: [
@@ -44,12 +42,13 @@ export const Route = createFileRoute("/wallet")({
 function WalletIntel() {
   const { address } = Route.useSearch();
   const activeCase = useActiveCase();
-  const wallet = useWallet(address);
-  const live = useLiveMeta(activeCase.id);
-  const txs = useCaseTransactions(activeCase.id);
+  const walletMatch = useWallet(address);
+  const live = useLiveMeta(activeCase?.id);
+  const wallet = walletMatch ?? live?.wallet;
+  const txs = useCaseTransactions(activeCase?.id);
   const incoming = txs.filter((t) => t.direction === "IN");
   const outgoing = txs.filter((t) => t.direction === "OUT");
-  const top = activeCase.attributions[0];
+  const top = activeCase?.attributions[0];
 
   const counterparties = Object.values(
     txs.reduce<Record<string, { label: string; count: number; usd: number; risk: number }>>(
@@ -65,16 +64,28 @@ function WalletIntel() {
     ),
   ).sort((a, b) => b.usd - a.usd);
 
+  if (!activeCase || !wallet) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Wallet intelligence"
+          title="Wallet Intelligence"
+          description="Balances, counterparties, risk and VASP proximity for a traced wallet."
+        />
+        <EmptyState
+          title="No wallet traced"
+          detail="Start a trace with a real Bitcoin, Ethereum, BNB Chain, Polygon, Tron or Solana address to load its live profile."
+        />
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader
         eyebrow={`${wallet.chain} · linked to ${activeCase.id}`}
         title={wallet.label}
-        description={
-          live
-            ? "Live chain data: balances and transfers are read from the public block explorer. Risk score, typologies and attribution confidence are TRACE-X estimates, not commercial intelligence."
-            : "Profile compiled from the simulated intelligence layer."
-        }
+        description="Balances and transfers are read live from the public block explorer. Risk score, typologies and attribution confidence are TRACE-X computations over that data."
         actions={
           <button
             onClick={() => {
@@ -273,7 +284,7 @@ function WalletIntel() {
               </div>
               <Link
                 to="/entities"
-                search={{ id: "binance" }}
+                search={{ id: "" }}
                 className="mt-2 block text-[0.6875rem] tracking-wider text-primary hover:underline"
               >
                 ENTITY PROFILE →
