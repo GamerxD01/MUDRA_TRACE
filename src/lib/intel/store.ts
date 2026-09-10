@@ -71,7 +71,7 @@ function emit() {
 
 let hydrated = false;
 
-/** Loads the shared unit caseload from the central database. */
+/** Loads your saved caseload from the database. */
 export function hydrateLiveCases() {
   if (hydrated || typeof window === "undefined") return;
   hydrated = true;
@@ -79,19 +79,22 @@ export function hydrateLiveCases() {
   emit();
   void (async () => {
     try {
-      const [cases, notes, reqs, ackIds] = await Promise.all([
+      const [cases, notes, reqs, ackIds, tw] = await Promise.all([
         loadCases(),
         loadNotes(),
         loadRequests(),
         loadAcks(),
+        loadTracked().catch(() => [] as TrackedWallet[]),
       ]);
       liveCases = cases;
       extraNotes = notes;
       requests = reqs;
       acks = ackIds;
+      tracked = tw;
       activeCaseId = liveCases[0]?.investigation.id ?? null;
       syncState = "ready";
       syncError = null;
+      startTracker();
     } catch (e) {
       syncState = "error";
       syncError = e instanceof Error ? e.message : "Could not reach the case database";
@@ -100,21 +103,23 @@ export function hydrateLiveCases() {
   })();
 }
 
-/** Re-reads the shared caseload so other officers' cases appear. */
+/** Re-reads the saved caseload. */
 export async function refreshCases() {
   syncState = "loading";
   emit();
   try {
-    const [cases, notes, reqs, ackIds] = await Promise.all([
+    const [cases, notes, reqs, ackIds, tw] = await Promise.all([
       loadCases(),
       loadNotes(),
       loadRequests(),
       loadAcks(),
+      loadTracked().catch(() => [] as TrackedWallet[]),
     ]);
     liveCases = cases;
     extraNotes = notes;
     requests = reqs;
     acks = ackIds;
+    tracked = tw;
     if (!liveCases.some((c) => c.investigation.id === activeCaseId)) {
       activeCaseId = liveCases[0]?.investigation.id ?? null;
     }
