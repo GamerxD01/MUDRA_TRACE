@@ -131,11 +131,7 @@ async function etherscanBalance(chainId: number, apiKey: string, address: string
     address,
     tag: "latest",
   });
-  const res = await fetch(`https://api.etherscan.io/v2/api?${qs.toString()}`, {
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new ProviderError(`Etherscan responded ${res.status}`);
-  const json = (await res.json()) as EtherscanEnvelope;
+  const json = await esRequest(qs);
   if (json.status !== "1") {
     const detail = typeof json.result === "string" ? json.result : json.message;
     throw new ProviderError(detail || "Balance lookup failed");
