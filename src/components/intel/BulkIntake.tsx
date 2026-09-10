@@ -21,7 +21,7 @@ interface BulkRow {
   address: string;
   chain: LiveChain | null;
   state: RowState;
-  message?: string;
+  message?: string | undefined;
   caseId?: string;
   transfers?: number;
   valueUsd?: number;
