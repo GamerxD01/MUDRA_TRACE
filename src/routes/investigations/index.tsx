@@ -1,7 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import { Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
-import { setActiveCase, useCases } from "@/lib/intel/store";
+import { clearWorkspace, removeLiveCase, setActiveCase, useCases } from "@/lib/intel/store";
 import { Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
 import { EmptyState } from "@/components/intel/EmptyState";
