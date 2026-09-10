@@ -176,7 +176,7 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
           <DialogTitle className="tracking-tight">Wallet Investigation</DialogTitle>
           <DialogDescription>
             {mode === "LIVE"
-              ? "Live mode reads real on-chain data from Etherscan and TronGrid. Risk scores and typologies are TRACE-X estimates."
+              ? "Live mode reads real on-chain data from Etherscan, TronGrid and mempool.space. Risk scores and typologies are TRACE-X estimates."
               : "Demo mode replays the built-in simulated case — no chain queries are made."}
           </DialogDescription>
         </DialogHeader>
