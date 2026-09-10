@@ -3,12 +3,14 @@ import { useEffect, useState } from "react";
 import { shortAddr } from "@/lib/intel/data";
 import {
   addCaseNote,
+  removeLiveCase,
   setActiveCase,
   setCaseStatus,
   useCaseNotes,
   useCases,
   useCaseTransactions,
 } from "@/lib/intel/store";
+import { WalletTracking } from "@/components/intel/WalletTracking";
 import {
   KeyValue,
   Meter,
