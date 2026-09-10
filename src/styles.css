@@ -126,17 +126,22 @@
     -webkit-font-smoothing: antialiased;
     background-image:
       radial-gradient(
-        circle at 15% -10%,
-        oklch(0.3 0.06 220 / 0.35),
-        transparent 55%
+        circle at 12% -12%,
+        oklch(0.3 0.06 220 / 0.18),
+        transparent 48%
       ),
       linear-gradient(var(--color-grid) 1px, transparent 1px),
       linear-gradient(90deg, var(--color-grid) 1px, transparent 1px);
     background-size:
       100% 100%,
-      48px 48px,
-      48px 48px;
+      64px 64px,
+      64px 64px;
     background-attachment: fixed;
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in oklch, var(--primary) 70%, transparent);
+    outline-offset: 2px;
   }
 
   ::-webkit-scrollbar {
