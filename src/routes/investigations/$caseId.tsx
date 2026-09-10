@@ -62,8 +62,8 @@ function CaseWorkspace() {
       <div className="rounded-sm border border-border bg-card p-6">
         <div className="label-xs text-high">Case not available</div>
         <p className="mt-2 text-xs text-muted-foreground">
-          {caseId} is not in this session. Live traces are stored on this device only — re-run the
-          trace from the command centre.
+          {caseId} could not be loaded — it may have been deleted, or the case list is still
+          loading. Open it again from Investigations, or re-run the trace.
         </p>
       </div>
     );
