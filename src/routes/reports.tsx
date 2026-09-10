@@ -85,7 +85,8 @@ function Reports() {
               onClick={async () => {
                 setExporting(true);
                 try {
-                  const file = await generateReportPdf(c, txs);
+                  const full = await fetchAllTransactions(c.id).catch(() => txs);
+                  const file = await generateReportPdf(c, full.length ? full : txs);
                   toast.success(`Saved ${file}`);
                 } catch {
                   toast.error("Could not build the PDF. Try again.");
