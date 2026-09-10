@@ -10,33 +10,219 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AlertsRouteImport } from './routes/alerts'
+import { Route as AttributionRouteImport } from './routes/attribution'
+import { Route as CrossChainRouteImport } from './routes/cross-chain'
+import { Route as EntitiesRouteImport } from './routes/entities'
+import { Route as GraphRouteImport } from './routes/graph'
+import { Route as IntegrationsRouteImport } from './routes/integrations'
+import { Route as ReportsRouteImport } from './routes/reports'
+import { Route as RequestsRouteImport } from './routes/requests'
+import { Route as RiskRouteImport } from './routes/risk'
+import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as TransactionsRouteImport } from './routes/transactions'
+import { Route as WalletRouteImport } from './routes/wallet'
+import { Route as InvestigationsIndexRouteImport } from './routes/investigations/index'
+import { Route as InvestigationsCaseIdRouteImport } from './routes/investigations/$caseId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AlertsRoute = AlertsRouteImport.update({
+  id: '/alerts',
+  path: '/alerts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AttributionRoute = AttributionRouteImport.update({
+  id: '/attribution',
+  path: '/attribution',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CrossChainRoute = CrossChainRouteImport.update({
+  id: '/cross-chain',
+  path: '/cross-chain',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EntitiesRoute = EntitiesRouteImport.update({
+  id: '/entities',
+  path: '/entities',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GraphRoute = GraphRouteImport.update({
+  id: '/graph',
+  path: '/graph',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IntegrationsRoute = IntegrationsRouteImport.update({
+  id: '/integrations',
+  path: '/integrations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReportsRoute = ReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RequestsRoute = RequestsRouteImport.update({
+  id: '/requests',
+  path: '/requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RiskRoute = RiskRouteImport.update({
+  id: '/risk',
+  path: '/risk',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TransactionsRoute = TransactionsRouteImport.update({
+  id: '/transactions',
+  path: '/transactions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WalletRoute = WalletRouteImport.update({
+  id: '/wallet',
+  path: '/wallet',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InvestigationsIndexRoute = InvestigationsIndexRouteImport.update({
+  id: '/investigations/',
+  path: '/investigations/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InvestigationsCaseIdRoute = InvestigationsCaseIdRouteImport.update({
+  id: '/investigations/$caseId',
+  path: '/investigations/$caseId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/alerts': typeof AlertsRoute
+  '/attribution': typeof AttributionRoute
+  '/cross-chain': typeof CrossChainRoute
+  '/entities': typeof EntitiesRoute
+  '/graph': typeof GraphRoute
+  '/integrations': typeof IntegrationsRoute
+  '/reports': typeof ReportsRoute
+  '/requests': typeof RequestsRoute
+  '/risk': typeof RiskRoute
+  '/settings': typeof SettingsRoute
+  '/transactions': typeof TransactionsRoute
+  '/wallet': typeof WalletRoute
+  '/investigations/$caseId': typeof InvestigationsCaseIdRoute
+  '/investigations/': typeof InvestigationsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/alerts': typeof AlertsRoute
+  '/attribution': typeof AttributionRoute
+  '/cross-chain': typeof CrossChainRoute
+  '/entities': typeof EntitiesRoute
+  '/graph': typeof GraphRoute
+  '/integrations': typeof IntegrationsRoute
+  '/reports': typeof ReportsRoute
+  '/requests': typeof RequestsRoute
+  '/risk': typeof RiskRoute
+  '/settings': typeof SettingsRoute
+  '/transactions': typeof TransactionsRoute
+  '/wallet': typeof WalletRoute
+  '/investigations/$caseId': typeof InvestigationsCaseIdRoute
+  '/investigations': typeof InvestigationsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/alerts': typeof AlertsRoute
+  '/attribution': typeof AttributionRoute
+  '/cross-chain': typeof CrossChainRoute
+  '/entities': typeof EntitiesRoute
+  '/graph': typeof GraphRoute
+  '/integrations': typeof IntegrationsRoute
+  '/reports': typeof ReportsRoute
+  '/requests': typeof RequestsRoute
+  '/risk': typeof RiskRoute
+  '/settings': typeof SettingsRoute
+  '/transactions': typeof TransactionsRoute
+  '/wallet': typeof WalletRoute
+  '/investigations/$caseId': typeof InvestigationsCaseIdRoute
+  '/investigations/': typeof InvestigationsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/alerts'
+    | '/attribution'
+    | '/cross-chain'
+    | '/entities'
+    | '/graph'
+    | '/integrations'
+    | '/reports'
+    | '/requests'
+    | '/risk'
+    | '/settings'
+    | '/transactions'
+    | '/wallet'
+    | '/investigations/$caseId'
+    | '/investigations/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/alerts'
+    | '/attribution'
+    | '/cross-chain'
+    | '/entities'
+    | '/graph'
+    | '/integrations'
+    | '/reports'
+    | '/requests'
+    | '/risk'
+    | '/settings'
+    | '/transactions'
+    | '/wallet'
+    | '/investigations/$caseId'
+    | '/investigations'
+  id:
+    | '__root__'
+    | '/'
+    | '/alerts'
+    | '/attribution'
+    | '/cross-chain'
+    | '/entities'
+    | '/graph'
+    | '/integrations'
+    | '/reports'
+    | '/requests'
+    | '/risk'
+    | '/settings'
+    | '/transactions'
+    | '/wallet'
+    | '/investigations/$caseId'
+    | '/investigations/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AlertsRoute: typeof AlertsRoute
+  AttributionRoute: typeof AttributionRoute
+  CrossChainRoute: typeof CrossChainRoute
+  EntitiesRoute: typeof EntitiesRoute
+  GraphRoute: typeof GraphRoute
+  IntegrationsRoute: typeof IntegrationsRoute
+  ReportsRoute: typeof ReportsRoute
+  RequestsRoute: typeof RequestsRoute
+  RiskRoute: typeof RiskRoute
+  SettingsRoute: typeof SettingsRoute
+  TransactionsRoute: typeof TransactionsRoute
+  WalletRoute: typeof WalletRoute
+  InvestigationsCaseIdRoute: typeof InvestigationsCaseIdRoute
+  InvestigationsIndexRoute: typeof InvestigationsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +234,123 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/alerts': {
+      id: '/alerts'
+      path: '/alerts'
+      fullPath: '/alerts'
+      preLoaderRoute: typeof AlertsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/attribution': {
+      id: '/attribution'
+      path: '/attribution'
+      fullPath: '/attribution'
+      preLoaderRoute: typeof AttributionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cross-chain': {
+      id: '/cross-chain'
+      path: '/cross-chain'
+      fullPath: '/cross-chain'
+      preLoaderRoute: typeof CrossChainRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/entities': {
+      id: '/entities'
+      path: '/entities'
+      fullPath: '/entities'
+      preLoaderRoute: typeof EntitiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/graph': {
+      id: '/graph'
+      path: '/graph'
+      fullPath: '/graph'
+      preLoaderRoute: typeof GraphRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/integrations': {
+      id: '/integrations'
+      path: '/integrations'
+      fullPath: '/integrations'
+      preLoaderRoute: typeof IntegrationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reports': {
+      id: '/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof ReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/requests': {
+      id: '/requests'
+      path: '/requests'
+      fullPath: '/requests'
+      preLoaderRoute: typeof RequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/risk': {
+      id: '/risk'
+      path: '/risk'
+      fullPath: '/risk'
+      preLoaderRoute: typeof RiskRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/transactions': {
+      id: '/transactions'
+      path: '/transactions'
+      fullPath: '/transactions'
+      preLoaderRoute: typeof TransactionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/wallet': {
+      id: '/wallet'
+      path: '/wallet'
+      fullPath: '/wallet'
+      preLoaderRoute: typeof WalletRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/investigations/': {
+      id: '/investigations/'
+      path: '/investigations'
+      fullPath: '/investigations/'
+      preLoaderRoute: typeof InvestigationsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/investigations/$caseId': {
+      id: '/investigations/$caseId'
+      path: '/investigations/$caseId'
+      fullPath: '/investigations/$caseId'
+      preLoaderRoute: typeof InvestigationsCaseIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AlertsRoute: AlertsRoute,
+  AttributionRoute: AttributionRoute,
+  CrossChainRoute: CrossChainRoute,
+  EntitiesRoute: EntitiesRoute,
+  GraphRoute: GraphRoute,
+  IntegrationsRoute: IntegrationsRoute,
+  ReportsRoute: ReportsRoute,
+  RequestsRoute: RequestsRoute,
+  RiskRoute: RiskRoute,
+  SettingsRoute: SettingsRoute,
+  TransactionsRoute: TransactionsRoute,
+  WalletRoute: WalletRoute,
+  InvestigationsCaseIdRoute: InvestigationsCaseIdRoute,
+  InvestigationsIndexRoute: InvestigationsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

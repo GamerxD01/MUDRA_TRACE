@@ -1,0 +1,428 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { Copy } from "lucide-react";
+import { toast } from "sonner";
+import {
+  demoCase,
+  mockWallets,
+  shortAddr,
+  transactionsForCase,
+  walletByAddress,
+} from "@/lib/intel/data";
+import { useActiveCase } from "@/lib/intel/store";
+import {
+  KeyValue,
+  Meter,
+  Mono,
+  PageHeader,
+  Panel,
+  RiskChip,
+  RiskGauge,
+  Tag,
+} from "@/components/intel/primitives";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Copilot } from "@/components/intel/Copilot";
+import { amount, severityBg, usd, utc } from "@/lib/intel/format";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/wallet")({
+  validateSearch: (s: Record<string, unknown>) => ({
+    address: typeof s["address"] === "string" ? (s["address"] as string) : demoCase.primaryWallet,
+  }),
+  head: () => ({
+    meta: [
+      { title: "Wallet Intelligence — TRACE-X" },
+      {
+        name: "description",
+        content:
+          "Detailed suspect wallet profile: balances, counterparties, risk score, VASP proximity and attribution confidence.",
+      },
+      { property: "og:title", content: "TRACE-X Wallet Intelligence" },
+      { property: "og:description", content: "Suspect wallet profile with VASP proximity and risk scoring." },
+    ],
+  }),
+  component: WalletIntel,
+});
+
+function WalletIntel() {
+  const { address } = Route.useSearch();
+  const activeCase = useActiveCase();
+  const wallet = walletByAddress(address) ?? mockWallets[0]!;
+  const txs = transactionsForCase(activeCase.id);
+  const incoming = txs.filter((t) => t.direction === "IN");
+  const outgoing = txs.filter((t) => t.direction === "OUT");
+  const top = activeCase.attributions[0];
+
+  const counterparties = Object.values(
+    txs.reduce<Record<string, { label: string; count: number; usd: number; risk: number }>>(
+      (acc, t) => {
+        const k = t.counterpartyLabel;
+        acc[k] ??= { label: k, count: 0, usd: 0, risk: t.risk };
+        acc[k].count += 1;
+        acc[k].usd += t.usd;
+        acc[k].risk = Math.max(acc[k].risk, t.risk);
+        return acc;
+      },
+      {},
+    ),
+  ).sort((a, b) => b.usd - a.usd);
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={`${wallet.chain} · linked to ${activeCase.id}`}
+        title={wallet.label}
+        description="Profile compiled from the simulated intelligence layer. Real API providers can be swapped in behind the same interface."
+        actions={
+          <button
+            onClick={() => {
+              navigator.clipboard?.writeText(wallet.address);
+              toast.success("Address copied");
+            }}
+            className="flex h-8 items-center gap-2 rounded-sm border border-border bg-surface px-2.5 text-xs"
+          >
+            <Mono>{shortAddr(wallet.address, 12, 8)}</Mono>
+            <Copy className="size-3.5 text-muted-foreground" />
+          </button>
+        }
+      />
+
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+        <Panel bodyClassName="p-3 flex items-center justify-center">
+          <RiskGauge score={wallet.riskScore} />
+        </Panel>
+        <Panel bodyClassName="p-3">
+          <div className="label-xs">VASP attribution</div>
+          <div className="mt-1 text-xl font-semibold text-vasp">{top?.entityName ?? "None"}</div>
+          <div className="mono text-xs text-muted-foreground">
+            {top ? `${top.confidence}% confidence` : "no candidate above threshold"}
+          </div>
+          <div className="mt-2">
+            <Meter value={top?.confidence ?? 0} />
+          </div>
+        </Panel>
+        <Panel bodyClassName="p-3">
+          <div className="label-xs">Distance to VASP</div>
+          <div className="mono mt-1 text-xl font-semibold">
+            {wallet.vaspProximityHops ?? "—"} HOPS
+          </div>
+          <div className="text-xs text-muted-foreground">
+            Direct deposit: {top?.directDeposit ?? "NO"}
+          </div>
+        </Panel>
+        <Panel bodyClassName="p-3">
+          <div className="label-xs">Balance</div>
+          <div className="mono mt-1 text-xl font-semibold">
+            {amount(wallet.balance, wallet.asset)}
+          </div>
+          <div className="text-xs text-muted-foreground">
+            {wallet.txCount.toLocaleString()} transactions
+          </div>
+        </Panel>
+        <Panel bodyClassName="p-3">
+          <div className="label-xs">Wallet type</div>
+          <div className="mt-1">
+            <Tag tone="primary">{wallet.type}</Tag>
+          </div>
+          <div className="mt-2 text-xs text-muted-foreground">
+            {wallet.counterparties} unique counterparties
+          </div>
+        </Panel>
+      </div>
+
+      <Tabs defaultValue="overview">
+        <TabsList className="flex h-auto flex-wrap justify-start gap-1 bg-transparent p-0">
+          {[
+            "overview",
+            "incoming",
+            "outgoing",
+            "counterparties",
+            "timeline",
+            "entities",
+            "cross-chain",
+            "risk",
+            "vasp attribution",
+          ].map((t) => (
+            <TabsTrigger
+              key={t}
+              value={t}
+              className="rounded-sm border border-border bg-surface px-3 py-1.5 text-[0.6875rem] font-semibold tracking-wider uppercase data-[state=active]:border-primary/50 data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
+            >
+              {t}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+
+        <TabsContent value="overview" className="mt-4 grid gap-5 lg:grid-cols-3">
+          <Panel title="Wallet facts" className="lg:col-span-1">
+            <KeyValue k="Address" v={<Mono>{shortAddr(wallet.address, 12, 8)}</Mono>} />
+            <KeyValue k="Network" v={wallet.chain} />
+            <KeyValue k="First seen" v={<Mono>{utc(wallet.firstSeen)}</Mono>} />
+            <KeyValue k="Last active" v={<Mono>{utc(wallet.lastActive)}</Mono>} />
+            <KeyValue k="Total received" v={<Mono>{amount(wallet.totalReceived, wallet.asset)}</Mono>} />
+            <KeyValue k="Total sent" v={<Mono>{amount(wallet.totalSent, wallet.asset)}</Mono>} />
+            <KeyValue k="Transactions" v={<Mono>{wallet.txCount.toLocaleString()}</Mono>} />
+            <KeyValue k="Counterparties" v={<Mono>{wallet.counterparties}</Mono>} />
+          </Panel>
+          <Panel title="Typologies detected" className="lg:col-span-1" bodyClassName="space-y-2">
+            {activeCase.typologies.map((t) => (
+              <div key={t.id} className="rounded-sm border border-border bg-surface/60 p-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold tracking-wider uppercase">{t.name}</span>
+                  <span
+                    className={cn(
+                      "rounded-sm border px-1.5 py-0.5 text-[0.5625rem] font-semibold",
+                      severityBg(t.severity),
+                    )}
+                  >
+                    {t.severity}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">{t.detail}</p>
+              </div>
+            ))}
+          </Panel>
+          <Panel title="Traced path" className="lg:col-span-1">
+            <ol className="space-y-2">
+              {activeCase.graph.vaspPath.map((id, i) => {
+                const n = activeCase.graph.nodes.find((x) => x.id === id)!;
+                return (
+                  <li key={id} className="flex items-center gap-3">
+                    <span className="mono w-5 text-xs text-muted-foreground">{i}</span>
+                    <div className="flex-1 rounded-sm border border-border bg-surface/60 px-2.5 py-1.5">
+                      <div className="text-xs font-semibold">{n.label}</div>
+                      <Mono className="text-[0.625rem] text-muted-foreground">{n.sub}</Mono>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+            <Link
+              to="/graph"
+              className="mt-3 block rounded-sm border border-primary/40 bg-primary/10 py-1.5 text-center text-[0.6875rem] font-semibold tracking-wider text-primary"
+            >
+              OPEN FUND FLOW GRAPH
+            </Link>
+          </Panel>
+        </TabsContent>
+
+        <TabsContent value="incoming" className="mt-4">
+          <TxTable rows={incoming.slice(0, 20)} />
+        </TabsContent>
+        <TabsContent value="outgoing" className="mt-4">
+          <TxTable rows={outgoing.slice(0, 20)} />
+        </TabsContent>
+
+        <TabsContent value="counterparties" className="mt-4">
+          <Panel bodyClassName="p-0">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-left">
+                  {["Counterparty", "Transactions", "Value", "Peak risk"].map((h) => (
+                    <th key={h} className="label-xs px-4 py-2">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {counterparties.map((c) => (
+                  <tr key={c.label} className="border-b border-border/50 last:border-0 hover:bg-surface/60">
+                    <td className="px-4 py-2.5 text-xs">{c.label}</td>
+                    <td className="px-4 py-2.5">
+                      <Mono>{c.count}</Mono>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <Mono>{usd(c.usd)}</Mono>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <RiskChip score={c.risk} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+        </TabsContent>
+
+        <TabsContent value="timeline" className="mt-4">
+          <Panel bodyClassName="p-4">
+            <ol className="space-y-3">
+              {activeCase.timeline.map((t, i) => (
+                <li key={i} className="flex gap-3">
+                  <Mono className="w-14 text-primary">{t.time}</Mono>
+                  <div>
+                    <div className="text-sm">{t.title}</div>
+                    <div className="text-xs text-muted-foreground">{t.detail}</div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </Panel>
+        </TabsContent>
+
+        <TabsContent value="entities" className="mt-4 grid gap-3 md:grid-cols-3">
+          {Array.from(new Set(txs.map((t) => t.entity))).map((e) => (
+            <Panel key={e} bodyClassName="p-3">
+              <div className="text-sm font-semibold">{e}</div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                {txs.filter((t) => t.entity === e).length} transactions ·{" "}
+                {usd(txs.filter((t) => t.entity === e).reduce((s, t) => s + t.usd, 0))}
+              </div>
+              <Link
+                to="/entities"
+                search={{ id: "binance" }}
+                className="mt-2 block text-[0.6875rem] tracking-wider text-primary hover:underline"
+              >
+                ENTITY PROFILE →
+              </Link>
+            </Panel>
+          ))}
+        </TabsContent>
+
+        <TabsContent value="cross-chain" className="mt-4">
+          <Panel bodyClassName="p-0">
+            {activeCase.crossChain.length === 0 ? (
+              <p className="p-4 text-sm text-muted-foreground">
+                No cross-chain activity observed for this wallet.
+              </p>
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left">
+                    {["Time", "Source", "Destination", "Bridge", "Asset", "Value", "Risk"].map((h) => (
+                      <th key={h} className="label-xs px-4 py-2">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeCase.crossChain.map((h) => (
+                    <tr key={h.time} className="border-b border-border/50 last:border-0">
+                      <td className="px-4 py-2.5">
+                        <Mono className="text-[0.6875rem]">{utc(h.time)}</Mono>
+                      </td>
+                      <td className="px-4 py-2.5 text-xs">{h.from}</td>
+                      <td className="px-4 py-2.5 text-xs">{h.to}</td>
+                      <td className="px-4 py-2.5 text-xs">{h.bridge}</td>
+                      <td className="px-4 py-2.5 text-xs">{h.asset}</td>
+                      <td className="px-4 py-2.5">
+                        <Mono>{usd(h.usd)}</Mono>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <RiskChip score={h.risk} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Panel>
+        </TabsContent>
+
+        <TabsContent value="risk" className="mt-4 grid gap-5 lg:grid-cols-2">
+          <Panel title="Risk categories" bodyClassName="space-y-2.5">
+            {activeCase.riskProfile.categories.map((c) => (
+              <div key={c.name}>
+                <div className="flex justify-between text-xs">
+                  <span className="text-muted-foreground">{c.name}</span>
+                  <span className="mono">{c.score}</span>
+                </div>
+                <div className="mt-1">
+                  <Meter value={c.score} tone="risk" />
+                </div>
+              </div>
+            ))}
+          </Panel>
+          <Panel title="Score contributions" bodyClassName="space-y-1.5">
+            {activeCase.riskProfile.factors.map((f) => (
+              <div
+                key={f.reason}
+                className="flex items-center justify-between rounded-sm border border-border bg-surface/60 px-2.5 py-1.5 text-xs"
+              >
+                <span>{f.reason}</span>
+                <span className="mono text-high">+{f.points}</span>
+              </div>
+            ))}
+          </Panel>
+        </TabsContent>
+
+        <TabsContent value="vasp attribution" className="mt-4">
+          <Panel title="Nearest direct-deposit VASP">
+            {top ? (
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-2xl font-semibold text-vasp">{top.entityName}</span>
+                  <Tag tone="info">{top.hops} HOPS</Tag>
+                  <Tag tone="primary">DIRECT DEPOSIT {top.directDeposit}</Tag>
+                  <span className="mono ml-auto text-2xl">{top.confidence}%</span>
+                </div>
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{top.narrative}</p>
+                <Link
+                  to="/attribution"
+                  className="mt-3 inline-block text-[0.6875rem] tracking-wider text-primary hover:underline"
+                >
+                  WHY THIS ATTRIBUTION? →
+                </Link>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">No candidate above the threshold.</p>
+            )}
+          </Panel>
+        </TabsContent>
+      </Tabs>
+
+      <Copilot activeCase={activeCase} />
+    </>
+  );
+}
+
+function TxTable({ rows }: { rows: ReturnType<typeof transactionsForCase> }) {
+  return (
+    <Panel bodyClassName="p-0">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[900px] text-sm">
+          <thead>
+            <tr className="border-b border-border text-left">
+              {["Timestamp", "Hash", "Counterparty", "Amount", "USD", "Block", "Entity", "Risk"].map(
+                (h) => (
+                  <th key={h} className="label-xs px-4 py-2">
+                    {h}
+                  </th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((t) => (
+              <tr key={t.id} className="border-b border-border/50 last:border-0 hover:bg-surface/60">
+                <td className="px-4 py-2">
+                  <Mono className="text-[0.6875rem] text-muted-foreground">{utc(t.timestamp)}</Mono>
+                </td>
+                <td className="px-4 py-2">
+                  <Mono className="text-primary">{shortAddr(t.hash, 10, 6)}</Mono>
+                </td>
+                <td className="px-4 py-2 text-xs">{t.counterpartyLabel}</td>
+                <td className="px-4 py-2">
+                  <Mono>
+                    {t.amount} {t.asset}
+                  </Mono>
+                </td>
+                <td className="px-4 py-2">
+                  <Mono>{usd(t.usd)}</Mono>
+                </td>
+                <td className="px-4 py-2">
+                  <Mono className="text-muted-foreground">{t.block.toLocaleString()}</Mono>
+                </td>
+                <td className="px-4 py-2 text-xs">{t.entity}</td>
+                <td className="px-4 py-2">
+                  <RiskChip score={t.risk} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  );
+}

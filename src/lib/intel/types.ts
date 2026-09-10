@@ -1,0 +1,262 @@
+export type Chain =
+  | "Bitcoin"
+  | "Ethereum"
+  | "Tron"
+  | "BNB Chain"
+  | "Solana"
+  | "Polygon";
+
+export type EntityType =
+  | "VASP"
+  | "Exchange"
+  | "Custodial Wallet"
+  | "Mixer"
+  | "Bridge"
+  | "DeFi"
+  | "OTC"
+  | "Scam"
+  | "Ransomware"
+  | "Darknet"
+  | "Unknown";
+
+export type RiskBand = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+
+export type CaseStatus =
+  | "NEW"
+  | "ANALYZING"
+  | "ATTRIBUTED"
+  | "UNDER REVIEW"
+  | "REQUEST SENT"
+  | "FROZEN"
+  | "CLOSED";
+
+export interface Wallet {
+  address: string;
+  chain: Chain;
+  label: string;
+  type:
+    | "Suspect"
+    | "Unknown"
+    | "Intermediary"
+    | "Deposit Address"
+    | "Hot Wallet"
+    | "Mixer"
+    | "Bridge"
+    | "VASP"
+    | "DeFi"
+    | "OTC";
+  firstSeen: string;
+  lastActive: string;
+  totalReceived: number;
+  totalSent: number;
+  balance: number;
+  asset: string;
+  txCount: number;
+  counterparties: number;
+  riskScore: number;
+  vaspProximityHops: number | null;
+  attributionConfidence: number | null;
+  entityId?: string;
+}
+
+export interface Transaction {
+  id: string;
+  hash: string;
+  caseId: string;
+  timestamp: string;
+  direction: "IN" | "OUT";
+  from: string;
+  to: string;
+  counterparty: string;
+  counterpartyLabel: string;
+  amount: number;
+  asset: string;
+  usd: number;
+  block: number;
+  chain: Chain;
+  risk: number;
+  entity: string;
+  vasp: string | null;
+}
+
+export interface Entity {
+  id: string;
+  name: string;
+  type: EntityType;
+  chains: Chain[];
+  jurisdiction: string;
+  addresses: number;
+  hotWallets: number;
+  depositWallets: number;
+  coldWallets: number;
+  incomingUsd: number;
+  outgoingUsd: number;
+  risk: number;
+  firstSeen: string;
+  lastSeen: string;
+  kyc: "STRONG" | "PARTIAL" | "NONE";
+  notes: string;
+}
+
+export interface AttributionEvidence {
+  label: string;
+  weight: number;
+  matched: boolean;
+  detail: string;
+}
+
+export interface Attribution {
+  caseId: string;
+  entityId: string;
+  entityName: string;
+  confidence: number;
+  hops: number;
+  directDeposit: "YES" | "POSSIBLE" | "NO";
+  depositAddress: string;
+  evidence: AttributionEvidence[];
+  narrative: string;
+}
+
+export interface GraphNode {
+  id: string;
+  label: string;
+  sub: string;
+  kind:
+    | "suspect"
+    | "unknown"
+    | "intermediary"
+    | "deposit"
+    | "hot"
+    | "mixer"
+    | "bridge"
+    | "defi"
+    | "otc"
+    | "vasp";
+  chain: Chain;
+  risk: number;
+  x: number;
+  y: number;
+}
+
+export interface GraphEdge {
+  id: string;
+  from: string;
+  to: string;
+  amount: number;
+  asset: string;
+  usd: number;
+  txCount: number;
+  timestamp: string;
+  risk: number;
+}
+
+export interface CaseGraph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  vaspPath: string[];
+}
+
+export interface Typology {
+  id: string;
+  name: string;
+  confidence: number;
+  severity: RiskBand;
+  evidence: string;
+  detail: string;
+}
+
+export interface RiskFactor {
+  points: number;
+  reason: string;
+  category: string;
+}
+
+export interface RiskProfile {
+  score: number;
+  band: RiskBand;
+  categories: { name: string; score: number }[];
+  factors: RiskFactor[];
+}
+
+export interface CrossChainHop {
+  time: string;
+  from: Chain;
+  to: Chain;
+  bridge: string;
+  asset: string;
+  amount: number;
+  usd: number;
+  destination: string;
+  risk: number;
+}
+
+export interface TimelineEvent {
+  time: string;
+  date: string;
+  title: string;
+  detail: string;
+  kind: "flow" | "detection" | "system" | "alert";
+}
+
+export interface CaseNote {
+  id: string;
+  author: string;
+  time: string;
+  body: string;
+}
+
+export interface Investigation {
+  id: string;
+  name: string;
+  type: string;
+  primaryWallet: string;
+  chain: Chain;
+  chainPath?: string;
+  risk: number;
+  vasp: string | null;
+  confidence: number | null;
+  status: CaseStatus;
+  investigator: string;
+  updated: string;
+  opened: string;
+  priority: "P1" | "P2" | "P3";
+  fir: string;
+  amountUsd: number;
+  summary: string;
+  notes: CaseNote[];
+  typologies: Typology[];
+  riskProfile: RiskProfile;
+  crossChain: CrossChainHop[];
+  timeline: TimelineEvent[];
+  graph: CaseGraph;
+  attributions: Attribution[];
+}
+
+export interface Alert {
+  id: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+  title: string;
+  detail: string;
+  caseId: string;
+  time: string;
+  ack: boolean;
+}
+
+export interface FeedEvent {
+  time: string;
+  title: string;
+  detail: string;
+  confidence?: number;
+  caseId: string;
+  tone: "info" | "risk" | "success";
+}
+
+export interface VaspRequest {
+  id: string;
+  caseId: string;
+  vasp: string;
+  kind: "DISCLOSURE" | "FREEZE";
+  status: "DRAFT" | "SENT" | "ACKNOWLEDGED" | "COMPLIED" | "REJECTED";
+  created: string;
+  officer: string;
+}
