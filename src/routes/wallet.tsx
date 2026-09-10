@@ -3,12 +3,10 @@ import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import {
   demoCase,
-  mockWallets,
   shortAddr,
-  transactionsForCase,
-  walletByAddress,
 } from "@/lib/intel/data";
-import { useActiveCase } from "@/lib/intel/store";
+import type { Transaction } from "@/lib/intel/types";
+import { useActiveCase, useCaseTransactions, useLiveMeta, useWallet } from "@/lib/intel/store";
 import {
   KeyValue,
   Meter,
@@ -46,8 +44,9 @@ export const Route = createFileRoute("/wallet")({
 function WalletIntel() {
   const { address } = Route.useSearch();
   const activeCase = useActiveCase();
-  const wallet = walletByAddress(address) ?? mockWallets[0]!;
-  const txs = transactionsForCase(activeCase.id);
+  const wallet = useWallet(address);
+  const live = useLiveMeta(activeCase.id);
+  const txs = useCaseTransactions(activeCase.id);
   const incoming = txs.filter((t) => t.direction === "IN");
   const outgoing = txs.filter((t) => t.direction === "OUT");
   const top = activeCase.attributions[0];
@@ -71,7 +70,11 @@ function WalletIntel() {
       <PageHeader
         eyebrow={`${wallet.chain} · linked to ${activeCase.id}`}
         title={wallet.label}
-        description="Profile compiled from the simulated intelligence layer. Real API providers can be swapped in behind the same interface."
+        description={
+          live
+            ? "Live chain data: balances and transfers are read from the public block explorer. Risk score, typologies and attribution confidence are TRACE-X estimates, not commercial intelligence."
+            : "Profile compiled from the simulated intelligence layer."
+        }
         actions={
           <button
             onClick={() => {
@@ -377,7 +380,7 @@ function WalletIntel() {
   );
 }
 
-function TxTable({ rows }: { rows: ReturnType<typeof transactionsForCase> }) {
+function TxTable({ rows }: { rows: Transaction[] }) {
   return (
     <Panel bodyClassName="p-0">
       <div className="overflow-x-auto">

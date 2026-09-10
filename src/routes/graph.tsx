@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { mockCases } from "@/lib/intel/data";
-import { setActiveCase, useActiveCase } from "@/lib/intel/store";
+import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
 import { PageHeader } from "@/components/intel/primitives";
 import { FlowGraph } from "@/components/intel/FlowGraph";
 import { Copilot } from "@/components/intel/Copilot";
@@ -23,6 +22,7 @@ export const Route = createFileRoute("/graph")({
 
 function GraphPage() {
   const activeCase = useActiveCase();
+  const cases = useCases();
   return (
     <>
       <PageHeader
@@ -35,7 +35,7 @@ function GraphPage() {
             onChange={(e) => setActiveCase(e.target.value)}
             className="mono h-8 rounded-sm border border-border bg-surface px-2 text-xs"
           >
-            {mockCases.map((c) => (
+            {cases.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.id} — {c.type}
               </option>

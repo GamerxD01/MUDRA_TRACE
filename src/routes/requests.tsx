@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Copy, FileDown, Snowflake, Send } from "lucide-react";
 import { toast } from "sonner";
-import { mockCases, mockRequests, transactionsForCase } from "@/lib/intel/data";
-import { setActiveCase, useActiveCase } from "@/lib/intel/store";
+import { mockRequests } from "@/lib/intel/data";
+import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
 import { Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Button } from "@/components/ui/button";
 import { utc, usd } from "@/lib/intel/format";
@@ -27,6 +27,7 @@ export const Route = createFileRoute("/requests")({
 
 function Requests() {
   const c = useActiveCase();
+  const cases = useCases();
   const top = c.attributions[0];
   const [kind, setKind] = useState<"DISCLOSURE" | "FREEZE">("DISCLOSURE");
   const [reason, setReason] = useState(
@@ -36,7 +37,7 @@ function Requests() {
   const [requested, setRequested] = useState(
     "KYC records, registered email and mobile, deposit and withdrawal history (90 days), linked bank accounts, device/IP logs at account creation and last login.",
   );
-  const hashes = transactionsForCase(c.id)
+  const hashes = txForCase(c.id)
     .slice(0, 3)
     .map((t) => t.hash);
 
@@ -69,7 +70,7 @@ Date: ${utc(new Date().toISOString())}`;
             onChange={(e) => setActiveCase(e.target.value)}
             className="mono h-8 rounded-sm border border-border bg-surface px-2 text-xs"
           >
-            {mockCases.map((x) => (
+            {cases.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.id}
               </option>
