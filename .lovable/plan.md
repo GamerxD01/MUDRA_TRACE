@@ -1,12 +1,10 @@
-# Remove shared cases, keep bulk intake, add wallet tracking
+# Fresh start, case control, bulk intake, wallet tracking
 
 ## What changes for you
 
-- No shared workspace. Nothing goes to a server, and no other person's cases ever appear.
-- One clean start: the existing sample/shared caseload is wiped once, so you begin empty from this build.
-- After that your cases stick around across reloads, saved privately in this browser. You decide what stays.
+- All existing cases, notes, requests and alerts are wiped once, so you begin empty from this build.
+- Your cases keep saving to the database, so they survive a reload or a different device — the "shared workspace / other officers" framing and the sync chip in the top bar go away. It's simply your caseload.
 - Every case gets a delete option, plus a "clear all cases" action, so you keep only what you want.
-- The "shared case DB" status chip and its reload button disappear from the top bar.
 
 ## Bulk intake presentation
 
@@ -23,20 +21,19 @@ Inside a case, a "Track wallet" toggle on the primary wallet and on any counterp
 
 - While the app is open, tracked wallets are re-checked on a timer (default every 60 seconds, and on demand).
 - New incoming or outgoing movement raises a notification and a highlighted entry in a "Live activity" panel on the case, showing direction, amount, USD value, counterparty and time.
-- The case's transaction list, totals and risk update with the new movement.
-- A tracking list shows every watched wallet, last checked time, and lets you stop tracking.
-- Tracking runs while the tab is open; it resumes automatically for tracked wallets when you come back.
+- The case's transactions, totals and risk update with the new movement, and the new transfers are saved to the case.
+- A tracking list shows every watched wallet, last checked time, and lets you stop tracking. Tracking state is saved with the case, so it resumes when you reopen the app.
 
 ## Technical notes
 
-- `src/lib/intel/store.ts` drops the Cloud `./db` imports and shared sync state, and persists to browser local storage instead: cases, notes, requests, acks, tracked wallets. A one-time storage version bump clears the old shared data so this build starts empty.
-- Add `deleteCase`, `clearAllCases` to the store; wire delete buttons into the case list and case detail, with a confirm step.
-- Delete `src/lib/intel/db.ts` and replace its consumers with in-memory aggregates over the loaded cases: `src/routes/index.tsx` (workspace stats), `src/routes/transactions.tsx` (filter/sort/page/export), `src/routes/reports.tsx` (PDF source).
-- `src/components/layout/AppShell.tsx` — remove the sync chip, refresh button and shared wording.
-- Tracking: a small client-side poller calls the existing `lookupWallet` server function per tracked wallet on an interval with bounded concurrency, diffs transaction hashes against the stored case, and merges only new transfers. Interval is conservative so free provider limits hold.
-- The Cloud tables stop being written or read; they can be dropped later if you want the backend gone entirely.
+- One-time cleanup migration: delete all rows from `case_transactions`, `case_notes`, `vasp_requests`, `alert_acks`, `cases`. Schema stays; only data is cleared.
+- Add a `tracked` boolean (default false) plus `last_checked` timestamp to a small `tracked_wallets` table keyed by case id and address, with the same open access as the other tables.
+- `src/lib/intel/store.ts` keeps its database persistence but drops the shared framing: rename/retire `refreshCases` messaging, remove the sync chip in `src/components/layout/AppShell.tsx`, keep a quiet background reload.
+- Add `deleteCase` (already present in `db.ts`) wiring plus `clearAllCases`; add delete buttons with a confirm step to the case list and case detail.
+- Bulk results panel work lives in `src/components/intel/BulkIntake.tsx`: aggregation by chain and VASP, sortable table, batch overview tiles.
+- Tracking: a client-side poller calls the existing `lookupWallet` server function per tracked wallet on an interval with bounded concurrency, diffs transaction hashes against the stored case, inserts only new transfers via the existing batched writer, and pushes a toast plus a live-activity entry.
 - Live tracing via Etherscan / TronGrid / mempool.space / Solana RPC is unchanged.
 
 ## Trade-off
 
-Cases live in this browser, so they don't follow you to another device, and clearing browser data clears them. Reports and CSV exports remain the way to keep a permanent record.
+Tracking only runs while the app is open in a tab; there is no server-side scheduler, so movements are picked up the next time you have the app open. Free provider rate limits keep the polling interval conservative.
