@@ -81,10 +81,10 @@
   --accent-foreground: oklch(0.95 0.01 250);
   --destructive: oklch(0.6 0.212 22);
   --destructive-foreground: oklch(0.97 0.01 250);
-  --border: oklch(0.3 0.026 258);
-  --input: oklch(0.3 0.026 258);
+  --border: oklch(0.32 0.024 258);
+  --input: oklch(0.32 0.024 258);
   --ring: oklch(0.75 0.145 205);
-  --grid: oklch(0.26 0.026 258);
+  --grid: oklch(0.213 0.026 258);
   --critical: oklch(0.6 0.222 20);
   --high: oklch(0.68 0.18 40);
   --medium: oklch(0.79 0.15 84);
