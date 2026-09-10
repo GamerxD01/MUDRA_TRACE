@@ -123,6 +123,7 @@ function Investigations() {
                   "Status",
                   "Investigator",
                   "Last updated",
+                  "",
                 ].map((h) => (
                   <th key={h} className="label-xs px-4 py-2.5 font-semibold whitespace-nowrap">
                     {h}
@@ -168,6 +169,20 @@ function Investigations() {
                   <td className="px-4 py-3 text-xs text-muted-foreground">{c.investigator}</td>
                   <td className="px-4 py-3">
                     <Mono className="text-[0.6875rem] text-muted-foreground">{utc(c.updated)}</Mono>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      title="Delete this case"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!window.confirm(`Delete ${c.id}?`)) return;
+                        removeLiveCase(c.id);
+                        toast.success(`${c.id} deleted`);
+                      }}
+                      className="rounded-sm border border-border p-1 text-muted-foreground transition-colors hover:border-high/50 hover:text-high"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
                   </td>
                 </tr>
               ))}
