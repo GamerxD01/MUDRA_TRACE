@@ -58,7 +58,6 @@ function CommandCenter() {
         eyebrow="Cyber Crime Unit · Blockchain Intelligence"
         title="Blockchain Intelligence Command Center"
         description="Automated wallet tracing, VASP attribution and laundering typology detection across Bitcoin, Ethereum, Tron, BNB Chain, Polygon and Solana — every figure below comes from a live chain query."
-        actions={<NewInvestigation />}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
