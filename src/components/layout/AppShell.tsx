@@ -178,10 +178,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="hidden items-center gap-1.5 rounded-sm border border-low/40 bg-low/10 px-2 py-1 text-[0.625rem] font-semibold tracking-wider text-low lg:flex">
             LIVE CHAIN DATA
           </span>
-          <span className="hidden items-center gap-1.5 text-[0.6875rem] text-muted-foreground md:flex">
-            <span className="size-1.5 animate-pulse rounded-full bg-low" />
-            SYSTEM NOMINAL
-          </span>
+          <button
+            onClick={() => void refreshCases()}
+            title="Reload the shared unit caseload"
+            className="hidden items-center gap-1.5 rounded-sm border border-border px-2 py-1 text-[0.6875rem] text-muted-foreground transition-colors hover:border-primary/40 md:flex"
+          >
+            <span
+              className={cn(
+                "size-1.5 rounded-full",
+                sync.state === "error" ? "bg-high" : sync.state === "loading" ? "animate-pulse bg-medium" : "bg-low",
+              )}
+            />
+            {sync.state === "error"
+              ? "CASE DB OFFLINE"
+              : sync.state === "loading"
+                ? "SYNCING CASE DB"
+                : "SHARED CASE DB"}
+          </button>
+
           <NewInvestigation />
         </header>
         <main className="mx-auto min-w-0 w-full max-w-[1600px] flex-1 space-y-5 p-5 lg:p-6">{children}</main>
