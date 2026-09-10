@@ -1,4 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
+import { useEffect } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -18,7 +19,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { mockAlerts, networkStatus } from "@/lib/intel/data";
-import { useActiveCase } from "@/lib/intel/store";
+import { hydrateLiveCases, useActiveCase } from "@/lib/intel/store";
 import { CommandPalette } from "@/components/intel/CommandPalette";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
 
@@ -41,6 +42,9 @@ const NAV = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const activeCase = useActiveCase();
+  useEffect(() => {
+    hydrateLiveCases();
+  }, []);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const openAlerts = mockAlerts.filter((a) => !a.ack).length;
   const degraded = networkStatus.filter((n) => n.status !== "CONNECTED").length;

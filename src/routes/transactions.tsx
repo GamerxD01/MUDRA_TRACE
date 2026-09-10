@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { ArrowUpDown, Download } from "lucide-react";
 import { toast } from "sonner";
-import { mockCases, shortAddr, transactionsForCase } from "@/lib/intel/data";
-import { setActiveCase, useActiveCase } from "@/lib/intel/store";
+import { shortAddr } from "@/lib/intel/data";
+import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
 import { Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
 import { usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
@@ -35,6 +35,7 @@ const PAGE = 15;
 
 function Explorer() {
   const activeCase = useActiveCase();
+  const cases = useCases();
   const [q, setQ] = useState("");
   const [dir, setDir] = useState<"ALL" | "IN" | "OUT">("ALL");
   const [sortKey, setSortKey] = useState<"timestamp" | "usd" | "risk">("timestamp");
@@ -43,7 +44,7 @@ function Explorer() {
   const [detail, setDetail] = useState<Transaction | null>(null);
 
   const rows = useMemo(() => {
-    const base = transactionsForCase(activeCase.id).filter(
+    const base = txForCase(activeCase.id).filter(
       (t) =>
         (dir === "ALL" || t.direction === dir) &&
         `${t.hash} ${t.counterparty} ${t.counterpartyLabel} ${t.entity} ${t.vasp ?? ""}`
@@ -114,7 +115,7 @@ function Explorer() {
           }}
           className="mono h-8 rounded-sm border border-border bg-surface px-2 text-xs"
         >
-          {mockCases.map((c) => (
+          {cases.map((c) => (
             <option key={c.id} value={c.id}>
               {c.id} — {c.type}
             </option>

@@ -1,7 +1,7 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { caseById, shortAddr, transactionsForCase } from "@/lib/intel/data";
-import { setActiveCase } from "@/lib/intel/store";
+import { shortAddr } from "@/lib/intel/data";
+import { setActiveCase, caseByIdAny, useCases, useCaseTransactions } from "@/lib/intel/store";
 import {
   KeyValue,
   Meter,
@@ -32,23 +32,33 @@ export const Route = createFileRoute("/investigations/$caseId")({
       { property: "og:description", content: "Crypto investigation workspace with attribution evidence." },
     ],
   }),
-  loader: ({ params }) => {
-    const c = caseById(params.caseId);
-    if (!c) throw notFound();
-    return { caseId: c.id };
-  },
   component: CaseWorkspace,
 });
 
 function CaseWorkspace() {
   const { caseId } = Route.useParams();
-  const c = caseById(caseId)!;
-  const txs = transactionsForCase(c.id).slice(0, 12);
-  const [notes, setNotes] = useState(c.notes);
+  const cases = useCases();
+  const c = cases.find((x) => x.id === caseId);
+  const txs = useCaseTransactions(caseId).slice(0, 12);
+  const [notes, setNotes] = useState(() => caseByIdAny(caseId)?.notes ?? []);
   const [draft, setDraft] = useState("");
   const navigate = useNavigate();
 
-  useEffect(() => setActiveCase(c.id), [c.id]);
+  useEffect(() => {
+    if (c) setActiveCase(c.id);
+  }, [c]);
+
+  if (!c) {
+    return (
+      <div className="rounded-sm border border-border bg-card p-6">
+        <div className="label-xs text-high">Case not available</div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          {caseId} is not in this session. Live traces are stored on this device only — re-run the
+          trace from the command centre.
+        </p>
+      </div>
+    );
+  }
 
   const top = c.attributions[0];
 

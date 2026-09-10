@@ -1,8 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { mockCases, shortAddr } from "@/lib/intel/data";
-import { setActiveCase, useActiveCase } from "@/lib/intel/store";
+import { shortAddr } from "@/lib/intel/data";
+import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
 import { Meter, Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
 import { cn } from "@/lib/utils";
@@ -25,6 +25,7 @@ export const Route = createFileRoute("/attribution")({
 
 function AttributionPage() {
   const activeCase = useActiveCase();
+  const cases = useCases();
   const [openId, setOpenId] = useState<string | null>(activeCase.attributions[0]?.entityId ?? null);
 
   return (
@@ -39,7 +40,7 @@ function AttributionPage() {
             onChange={(e) => setActiveCase(e.target.value)}
             className="mono h-8 rounded-sm border border-border bg-surface px-2 text-xs"
           >
-            {mockCases.map((c) => (
+            {cases.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.id} — {c.type}
               </option>

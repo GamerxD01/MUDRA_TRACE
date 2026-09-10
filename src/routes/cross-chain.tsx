@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { mockCases } from "@/lib/intel/data";
-import { setActiveCase, useActiveCase } from "@/lib/intel/store";
+import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
 import { Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
 import { usd, utc } from "@/lib/intel/format";
@@ -23,6 +22,7 @@ export const Route = createFileRoute("/cross-chain")({
 
 function CrossChain() {
   const c = useActiveCase();
+  const cases = useCases();
   const hops = c.crossChain;
 
   return (
@@ -37,7 +37,7 @@ function CrossChain() {
             onChange={(e) => setActiveCase(e.target.value)}
             className="mono h-8 rounded-sm border border-border bg-surface px-2 text-xs"
           >
-            {mockCases.map((x) => (
+            {cases.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.id} — {x.type}
               </option>

@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { FileDown, FileText } from "lucide-react";
 import { toast } from "sonner";
-import { mockCases, shortAddr, transactionsForCase } from "@/lib/intel/data";
-import { setActiveCase, useActiveCase } from "@/lib/intel/store";
+import { shortAddr } from "@/lib/intel/data";
+import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
 import { Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Button } from "@/components/ui/button";
 import { usd, utc } from "@/lib/intel/format";
@@ -26,9 +26,10 @@ export const Route = createFileRoute("/reports")({
 
 function Reports() {
   const c = useActiveCase();
+  const cases = useCases();
   const [generated, setGenerated] = useState(true);
   const top = c.attributions[0];
-  const txs = transactionsForCase(c.id);
+  const txs = txForCase(c.id);
 
   return (
     <>
@@ -43,7 +44,7 @@ function Reports() {
               onChange={(e) => setActiveCase(e.target.value)}
               className="mono h-8 rounded-sm border border-border bg-surface px-2 text-xs"
             >
-              {mockCases.map((x) => (
+              {cases.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.id}
                 </option>

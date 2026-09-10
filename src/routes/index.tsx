@@ -3,12 +3,11 @@ import { ArrowUpRight, Radio } from "lucide-react";
 import {
   commandCenterStats,
   mockAlerts,
-  mockCases,
   mockFeed,
   networkStatus,
   shortAddr,
 } from "@/lib/intel/data";
-import { setActiveCase, useActiveCase } from "@/lib/intel/store";
+import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
 import { Meter, Mono, PageHeader, Panel, RiskChip, StatTile, Tag } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
@@ -36,6 +35,7 @@ export const Route = createFileRoute("/")({
 
 function CommandCenter() {
   const activeCase = useActiveCase();
+  const cases = useCases();
   const navigate = useNavigate();
 
   const openCase = (id: string) => {
@@ -86,7 +86,7 @@ function CommandCenter() {
               </tr>
             </thead>
             <tbody>
-              {mockCases.map((c) => (
+              {cases.map((c) => (
                 <tr
                   key={c.id}
                   onClick={() => openCase(c.id)}

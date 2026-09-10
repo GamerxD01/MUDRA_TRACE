@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { mockCases, shortAddr } from "@/lib/intel/data";
-import { setActiveCase } from "@/lib/intel/store";
+import { shortAddr } from "@/lib/intel/data";
+import { setActiveCase, useCases } from "@/lib/intel/store";
 import { Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
 import { statusTone, usd, utc } from "@/lib/intel/format";
@@ -29,17 +29,18 @@ function Investigations() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("ALL");
   const navigate = useNavigate();
+  const cases = useCases();
 
   const rows = useMemo(
     () =>
-      mockCases.filter(
+      cases.filter(
         (c) =>
           (status === "ALL" || c.status === status) &&
           `${c.id} ${c.name} ${c.primaryWallet} ${c.vasp ?? ""} ${c.investigator}`
             .toLowerCase()
             .includes(q.toLowerCase()),
       ),
-    [q, status],
+    [q, status, cases],
   );
 
   const open = (id: string) => {
