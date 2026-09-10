@@ -18,7 +18,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { hydrateLiveCases, useActiveCase, useAlerts, useCases } from "@/lib/intel/store";
+import { hydrateLiveCases, refreshCases, useActiveCase, useAlerts, useCases, useSync } from "@/lib/intel/store";
 import { CommandPalette } from "@/components/intel/CommandPalette";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
 
