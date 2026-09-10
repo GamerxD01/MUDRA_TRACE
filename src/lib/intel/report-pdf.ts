@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import type { Case, Transaction } from "@/lib/intel/types";
+import type { Investigation, Transaction } from "@/lib/intel/types";
 import { usd, utc } from "@/lib/intel/format";
 
 /**
@@ -136,7 +136,7 @@ async function svgToPng(svg: SVGSVGElement): Promise<{ data: string; w: number; 
 }
 
 export async function generateReportPdf(
-  c: Case,
+  c: Investigation,
   txs: Transaction[],
   graphSvg?: SVGSVGElement | null,
 ): Promise<string> {
