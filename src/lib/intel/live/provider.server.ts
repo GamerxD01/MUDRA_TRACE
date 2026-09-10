@@ -1,6 +1,8 @@
 import type { LiveChain, LiveTransfer, LiveWalletPayload } from "./types";
 
-const EVM_CHAIN_ID: Record<Exclude<LiveChain, "Tron">, number> = {
+type EvmChain = Exclude<LiveChain, "Tron" | "Bitcoin">;
+
+const EVM_CHAIN_ID: Record<EvmChain, number> = {
   Ethereum: 1,
   "BNB Chain": 56,
   Polygon: 137,
@@ -11,6 +13,7 @@ const NATIVE_ASSET: Record<LiveChain, string> = {
   "BNB Chain": "BNB",
   Polygon: "POL",
   Tron: "TRX",
+  Bitcoin: "BTC",
 };
 
 const EXPLORER: Record<LiveChain, string> = {
@@ -18,6 +21,7 @@ const EXPLORER: Record<LiveChain, string> = {
   "BNB Chain": "https://bscscan.com",
   Polygon: "https://polygonscan.com",
   Tron: "https://tronscan.org/#",
+  Bitcoin: "https://mempool.space",
 };
 
 const FALLBACK_PRICE: Record<string, number> = {
@@ -25,6 +29,7 @@ const FALLBACK_PRICE: Record<string, number> = {
   BNB: 600,
   POL: 0.4,
   TRX: 0.24,
+  BTC: 65000,
 };
 
 const COINBASE_PAIR: Record<string, string> = {
@@ -32,6 +37,7 @@ const COINBASE_PAIR: Record<string, string> = {
   BNB: "BNB-USD",
   POL: "POL-USD",
   TRX: "TRX-USD",
+  BTC: "BTC-USD",
 };
 
 const MAX_ROWS = 400;
