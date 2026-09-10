@@ -19,6 +19,13 @@ export interface StoredNote {
 
 const TX_PAGE = 1000;
 
+/**
+ * Per-case ledger sample pulled into the browser for graphing and derivation.
+ * The complete ledger stays in the database and is queried page-by-page by the
+ * transaction explorer, so browser memory does not bound case size.
+ */
+export const ANALYSIS_SAMPLE = 400;
+
 type CaseRow = {
   id: string;
   payload: unknown;
@@ -93,7 +100,10 @@ function rowToTransaction(r: Record<string, unknown>, caseId: string): Transacti
   };
 }
 
-/** Loads the most recent cases plus their transactions. */
+/**
+ * Loads the most recent cases plus a bounded, highest-value sample of each
+ * case ledger. Full ledgers are queried on demand via `queryTransactions`.
+ */
 export async function loadCases(limit = 25): Promise<BuiltLiveCase[]> {
   const { data, error } = await supabase
     .from("cases")
@@ -105,30 +115,141 @@ export async function loadCases(limit = 25): Promise<BuiltLiveCase[]> {
   const rows = (data ?? []) as CaseRow[];
   if (!rows.length) return [];
 
-  const ids = rows.map((r) => r.id);
-  const txByCase = new Map<string, Transaction[]>();
-  for (let from = 0; ; from += TX_PAGE) {
-    const { data: txData, error: txError } = await supabase
-      .from("case_transactions")
-      .select("*")
-      .in("case_id", ids)
-      .order("ts", { ascending: false })
-      .range(from, from + TX_PAGE - 1);
-    if (txError) throw new Error(txError.message);
-    const page = (txData ?? []) as Record<string, unknown>[];
-    for (const r of page) {
-      const caseId = String(r["case_id"]);
-      const list = txByCase.get(caseId) ?? [];
-      list.push(rowToTransaction(r, caseId));
-      txByCase.set(caseId, list);
-    }
-    if (page.length < TX_PAGE) break;
+  const samples = await Promise.all(
+    rows.map(async (row) => {
+      const { data: txData, error: txError } = await supabase
+        .from("case_transactions")
+        .select("*")
+        .eq("case_id", row.id)
+        .order("usd", { ascending: false })
+        .limit(ANALYSIS_SAMPLE);
+      if (txError) throw new Error(txError.message);
+      return ((txData ?? []) as Record<string, unknown>[]).map((r) => rowToTransaction(r, row.id));
+    }),
+  );
+
+  return rows.map((row, i) => {
+    const payload = row.payload as CasePayload;
+    return { ...payload, transactions: samples[i] ?? [] };
+  });
+}
+
+export interface TxQuery {
+  caseId: string;
+  search?: string;
+  direction?: "ALL" | "IN" | "OUT";
+  minUsd?: number;
+  sortKey?: "ts" | "usd" | "risk";
+  ascending?: boolean;
+  page?: number;
+  size?: number;
+}
+
+/** Server-side paged, filtered and sorted ledger read — scales to any case size. */
+export async function queryTransactions(
+  q: TxQuery,
+): Promise<{ rows: Transaction[]; total: number }> {
+  const size = q.size ?? 50;
+  const page = q.page ?? 0;
+  let builder = supabase
+    .from("case_transactions")
+    .select("*", { count: "exact" })
+    .eq("case_id", q.caseId);
+
+  if (q.direction && q.direction !== "ALL") builder = builder.eq("direction", q.direction);
+  if (q.minUsd) builder = builder.gte("usd", q.minUsd);
+  if (q.search?.trim()) {
+    const term = `%${q.search.trim().replace(/[%,]/g, "")}%`;
+    builder = builder.or(
+      [
+        `hash.ilike.${term}`,
+        `counterparty.ilike.${term}`,
+        `counterparty_label.ilike.${term}`,
+        `entity.ilike.${term}`,
+        `vasp.ilike.${term}`,
+        `asset.ilike.${term}`,
+      ].join(","),
+    );
   }
 
-  return rows.map((row) => {
-    const payload = row.payload as CasePayload;
-    return { ...payload, transactions: txByCase.get(row.id) ?? [] };
+  const { data, error, count } = await builder
+    .order(q.sortKey ?? "ts", { ascending: q.ascending ?? false })
+    .range(page * size, page * size + size - 1);
+  if (error) throw new Error(error.message);
+  return {
+    rows: ((data ?? []) as Record<string, unknown>[]).map((r) => rowToTransaction(r, q.caseId)),
+    total: count ?? 0,
+  };
+}
+
+/** Streams an entire case ledger in pages, for CSV/report export. */
+export async function fetchAllTransactions(
+  caseId: string,
+  onPage?: (loaded: number, total: number) => void,
+): Promise<Transaction[]> {
+  const out: Transaction[] = [];
+  let total = 0;
+  for (let page = 0; ; page++) {
+    const res = await queryTransactions({ caseId, page, size: TX_PAGE, sortKey: "ts" });
+    total = res.total;
+    out.push(...res.rows);
+    onPage?.(out.length, total);
+    if (out.length >= total || res.rows.length === 0) break;
+  }
+  return out;
+}
+
+export interface WorkspaceStats {
+  cases: number;
+  transactions: number;
+  total_usd: number;
+  high_risk_transactions: number;
+  counterparties: number;
+  chains: string[];
+  last_activity: string | null;
+}
+
+export async function workspaceStats(): Promise<WorkspaceStats | null> {
+  const { data, error } = await supabase.rpc("workspace_stats");
+  if (error) return null;
+  return data as unknown as WorkspaceStats;
+}
+
+export interface CaseStats {
+  transactions: number;
+  total_usd: number;
+  inflow_usd: number;
+  outflow_usd: number;
+  counterparties: number;
+  high_risk_transactions: number;
+  first_seen: string | null;
+  last_seen: string | null;
+}
+
+export async function caseStats(caseId: string): Promise<CaseStats | null> {
+  const { data, error } = await supabase.rpc("case_stats", { p_case_id: caseId });
+  if (error) return null;
+  return data as unknown as CaseStats;
+}
+
+export interface CounterpartyRollup {
+  counterparty: string;
+  label: string | null;
+  entity: string | null;
+  vasp: string | null;
+  transfers: number;
+  total_usd: number;
+  top_risk: number;
+  last_seen: string;
+}
+
+export async function topCounterparties(caseId: string, limit = 20): Promise<CounterpartyRollup[]> {
+  const { data, error } = await supabase.rpc("top_counterparties", {
+    p_case_id: caseId,
+    p_limit: limit,
   });
+  if (error) return [];
+  return (data ?? []) as unknown as CounterpartyRollup[];
 }
 
 export async function deleteCase(id: string): Promise<void> {
