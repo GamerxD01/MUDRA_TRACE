@@ -425,7 +425,7 @@ export function BulkIntake() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
         {[
           ["Wallets traced", `${counts.done}`],
           ["Transfers indexed", summary.transfers.toLocaleString()],
@@ -439,6 +439,29 @@ export function BulkIntake() {
           </div>
         ))}
       </div>
+
+      {summary.byChain.length > 0 ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {[
+            { title: "By blockchain", data: summary.byChain },
+            { title: "By nearest exchange / VASP", data: summary.byVasp },
+          ].map((b) => (
+            <Panel key={b.title} title={b.title} bodyClassName="p-0">
+              <ul className="divide-y divide-border/50">
+                {b.data.slice(0, 8).map(([k, v]) => (
+                  <li key={k} className="flex items-center justify-between gap-3 px-4 py-2">
+                    <span className="truncate text-xs">{k}</span>
+                    <Mono className="text-[0.6875rem] text-muted-foreground">
+                      {v.wallets} wallet{v.wallets > 1 ? "s" : ""} · {usd(v.value)}
+                    </Mono>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          ))}
+        </div>
+      ) : null}
+
 
       <Panel title="Batch queue" bodyClassName="p-0">
         {!rows.length ? (
