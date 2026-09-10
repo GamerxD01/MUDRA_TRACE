@@ -243,6 +243,12 @@ function CaseWorkspace() {
           </div>
         </TabsContent>
 
+        <TabsContent value="tracking" className="mt-4">
+          <WalletTracking c={c} />
+        </TabsContent>
+
+
+
         <TabsContent value="wallets" className="mt-4">
           <Panel title="Suspect and related wallets" bodyClassName="p-0">
             <table className="w-full text-sm">
