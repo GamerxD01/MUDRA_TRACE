@@ -14,7 +14,193 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      alert_acks: {
+        Row: {
+          alert_id: string
+          created_at: string
+        }
+        Insert: {
+          alert_id: string
+          created_at?: string
+        }
+        Update: {
+          alert_id?: string
+          created_at?: string
+        }
+        Relationships: []
+      }
+      case_notes: {
+        Row: {
+          author: string
+          body: string
+          case_id: string
+          created_at: string
+          id: string
+        }
+        Insert: {
+          author: string
+          body: string
+          case_id: string
+          created_at?: string
+          id?: string
+        }
+        Update: {
+          author?: string
+          body?: string
+          case_id?: string
+          created_at?: string
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "case_notes_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "cases"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      case_transactions: {
+        Row: {
+          amount: number
+          asset: string
+          block: number
+          case_id: string
+          chain: string
+          counterparty: string
+          counterparty_label: string | null
+          created_at: string
+          direction: string
+          entity: string | null
+          from_address: string
+          hash: string
+          id: string
+          risk: number
+          to_address: string
+          ts: string
+          tx_id: string
+          usd: number
+          vasp: string | null
+        }
+        Insert: {
+          amount?: number
+          asset: string
+          block?: number
+          case_id: string
+          chain: string
+          counterparty: string
+          counterparty_label?: string | null
+          created_at?: string
+          direction: string
+          entity?: string | null
+          from_address: string
+          hash: string
+          id?: string
+          risk?: number
+          to_address: string
+          ts: string
+          tx_id: string
+          usd?: number
+          vasp?: string | null
+        }
+        Update: {
+          amount?: number
+          asset?: string
+          block?: number
+          case_id?: string
+          chain?: string
+          counterparty?: string
+          counterparty_label?: string | null
+          created_at?: string
+          direction?: string
+          entity?: string | null
+          from_address?: string
+          hash?: string
+          id?: string
+          risk?: number
+          to_address?: string
+          ts?: string
+          tx_id?: string
+          usd?: number
+          vasp?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "case_transactions_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "cases"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cases: {
+        Row: {
+          amount_usd: number
+          chain: string
+          created_at: string
+          id: string
+          investigator: string | null
+          opened: string
+          payload: Json
+          primary_wallet: string
+          priority: string | null
+          status: string
+          updated: string
+        }
+        Insert: {
+          amount_usd?: number
+          chain: string
+          created_at?: string
+          id: string
+          investigator?: string | null
+          opened?: string
+          payload: Json
+          primary_wallet: string
+          priority?: string | null
+          status: string
+          updated?: string
+        }
+        Update: {
+          amount_usd?: number
+          chain?: string
+          created_at?: string
+          id?: string
+          investigator?: string | null
+          opened?: string
+          payload?: Json
+          primary_wallet?: string
+          priority?: string | null
+          status?: string
+          updated?: string
+        }
+        Relationships: []
+      }
+      vasp_requests: {
+        Row: {
+          case_id: string | null
+          created_at: string
+          id: string
+          payload: Json
+          status: string
+        }
+        Insert: {
+          case_id?: string | null
+          created_at?: string
+          id: string
+          payload: Json
+          status: string
+        }
+        Update: {
+          case_id?: string | null
+          created_at?: string
+          id?: string
+          payload?: Json
+          status?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
