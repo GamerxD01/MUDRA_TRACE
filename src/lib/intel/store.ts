@@ -488,3 +488,28 @@ export function useStats() {
   const reqs = useRequests();
   return deriveStats(cases, reqs.filter((r) => r.status === "SENT" || r.status === "DRAFT").length);
 }
+
+/* ---------------- tracking hooks ---------------- */
+
+export function useTracked(caseId?: string): TrackedWallet[] {
+  useVersion();
+  if (useSsr()) return EMPTY;
+  return caseId ? tracked.filter((t) => t.caseId === caseId) : tracked;
+}
+
+export function useIsTracked(caseId: string, address: string): boolean {
+  const list = useTracked(caseId);
+  return list.some((t) => t.address.toLowerCase() === address.toLowerCase());
+}
+
+export function useActivity(caseId?: string): LiveActivity[] {
+  useVersion();
+  if (useSsr()) return EMPTY;
+  return caseId ? activity.filter((a) => a.caseId === caseId) : activity;
+}
+
+export function useTracking() {
+  useVersion();
+  const ssr = useSsr();
+  return { busy: ssr ? false : tracking, lastSweep: ssr ? null : lastSweep };
+}
