@@ -107,7 +107,7 @@ export function BulkIntake() {
       attributed: done.filter((r) => r.vasp).length,
       unhosted: done.filter((r) => !r.vasp).length,
       highRisk: done.filter((r) => (r.risk ?? 0) >= 75).length,
-      byChain: tally((r) => r.chain),
+      byChain: tally((r) => r.chain ?? undefined),
       byVasp: tally((r) => r.vasp ?? (r.state === "done" ? "Unhosted / no VASP reached" : undefined)),
     };
   }, [rows]);
