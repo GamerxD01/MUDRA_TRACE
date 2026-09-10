@@ -1,0 +1,165 @@
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { mockEntities } from "@/lib/intel/data";
+import { KeyValue, Mono, PageHeader, Panel, RiskChip, Tag } from "@/components/intel/primitives";
+import { usd } from "@/lib/intel/format";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/entities")({
+  validateSearch: (s: Record<string, unknown>) => ({
+    id: typeof s["id"] === "string" ? (s["id"] as string) : "binance",
+  }),
+  head: () => ({
+    meta: [
+      { title: "Entity Intelligence — TRACE-X" },
+      {
+        name: "description",
+        content:
+          "Explore exchanges, VASPs, mixers, bridges, OTC desks and illicit clusters with address counts, flow volumes and risk posture.",
+      },
+      { property: "og:title", content: "TRACE-X Entity Intelligence" },
+      { property: "og:description", content: "VASP, mixer and bridge entity profiles with cluster structure." },
+    ],
+  }),
+  component: Entities,
+});
+
+const TYPES = ["ALL", "VASP", "Exchange", "Mixer", "Bridge", "OTC", "Ransomware", "Darknet", "Unknown"];
+
+function Entities() {
+  const { id } = Route.useSearch();
+  const navigate = useNavigate();
+  const [type, setType] = useState("ALL");
+  const selected = mockEntities.find((e) => e.id === id) ?? mockEntities[0]!;
+  const list = mockEntities.filter((e) => type === "ALL" || e.type === type);
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Entity explorer"
+        title="Entity Intelligence"
+        description="Attribution reference data covering regulated VASPs and illicit infrastructure across all supported networks."
+      />
+
+      <div className="flex flex-wrap gap-1">
+        {TYPES.map((t) => (
+          <button
+            key={t}
+            onClick={() => setType(t)}
+            className={cn(
+              "rounded-sm border px-2 py-1 text-[0.625rem] font-semibold tracking-wider uppercase",
+              type === t
+                ? "border-primary/50 bg-primary/10 text-primary"
+                : "border-border bg-surface text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-3">
+        <Panel title="Entities" bodyClassName="p-0" className="xl:col-span-1">
+          <ul className="max-h-[560px] overflow-y-auto">
+            {list.map((e) => (
+              <li
+                key={e.id}
+                onClick={() => navigate({ to: "/entities", search: { id: e.id } })}
+                className={cn(
+                  "cursor-pointer border-b border-border/50 px-4 py-2.5 last:border-0 hover:bg-surface/70",
+                  e.id === selected.id && "bg-surface/80",
+                )}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">{e.name}</span>
+                  <RiskChip score={e.risk} />
+                </div>
+                <div className="mt-1 flex items-center gap-2">
+                  <Tag tone={e.type === "VASP" ? "vasp" : "neutral"}>{e.type}</Tag>
+                  <Mono className="text-[0.625rem] text-muted-foreground">
+                    {e.addresses.toLocaleString()} addresses
+                  </Mono>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <div className="space-y-5 xl:col-span-2">
+          <Panel
+            title={`${selected.name} — entity profile`}
+            action={<Tag tone={selected.type === "VASP" ? "vasp" : "primary"}>{selected.type}</Tag>}
+          >
+            <div className="grid gap-6 md:grid-cols-2">
+              <div>
+                <KeyValue k="Jurisdiction" v={selected.jurisdiction} />
+                <KeyValue k="KYC posture" v={selected.kyc} />
+                <KeyValue k="Networks" v={selected.chains.join(", ")} />
+                <KeyValue k="First seen" v={<Mono>{selected.firstSeen}</Mono>} />
+                <KeyValue k="Last seen" v={<Mono>{selected.lastSeen}</Mono>} />
+              </div>
+              <div>
+                <KeyValue k="Known addresses" v={<Mono>{selected.addresses.toLocaleString()}</Mono>} />
+                <KeyValue k="Hot wallets" v={<Mono>{selected.hotWallets}</Mono>} />
+                <KeyValue k="Deposit wallets" v={<Mono>{selected.depositWallets.toLocaleString()}</Mono>} />
+                <KeyValue k="Cold wallets" v={<Mono>{selected.coldWallets}</Mono>} />
+                <KeyValue k="Incoming flow" v={<Mono>{usd(selected.incomingUsd)}</Mono>} />
+                <KeyValue k="Outgoing flow" v={<Mono>{usd(selected.outgoingUsd)}</Mono>} />
+              </div>
+            </div>
+            <p className="mt-3 rounded-sm border border-border bg-surface/60 p-2.5 text-xs text-muted-foreground">
+              {selected.notes}
+            </p>
+          </Panel>
+
+          <Panel title="Entity cluster structure">
+            <svg viewBox="0 0 640 230" className="w-full">
+              <ClusterBox x={250} y={10} label="HOT WALLET" sub={`${selected.hotWallets} addresses`} tone="var(--info)" />
+              <path d="M320 54 L320 82" stroke="var(--border)" />
+              <path d="M120 82 L520 82" stroke="var(--border)" />
+              {[120, 320, 520].map((x) => (
+                <path key={x} d={`M${x} 82 L${x} 100`} stroke="var(--border)" />
+              ))}
+              <ClusterBox x={50} y={100} label="DEPOSIT A" sub="sweep on receipt" tone="var(--primary)" />
+              <ClusterBox x={250} y={100} label="DEPOSIT B" sub="sweep on receipt" tone="var(--primary)" />
+              <ClusterBox x={450} y={100} label="DEPOSIT C" sub="sweep on receipt" tone="var(--primary)" />
+              {[120, 320, 520].map((x) => (
+                <path key={x} d={`M${x} 144 L${x} 165`} stroke="var(--border)" />
+              ))}
+              <path d="M120 165 L520 165" stroke="var(--border)" />
+              <path d="M320 165 L320 182" stroke="var(--border)" />
+              <ClusterBox x={250} y={182} label={selected.name.toUpperCase()} sub="exchange ledger" tone="var(--vasp)" />
+            </svg>
+          </Panel>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function ClusterBox({
+  x,
+  y,
+  label,
+  sub,
+  tone,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  sub: string;
+  tone: string;
+}) {
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <rect width="140" height="44" rx="4" fill="var(--card)" stroke={tone} />
+      <rect width="3" height="44" rx="1.5" fill={tone} />
+      <text x="12" y="20" fontSize="11" fontWeight="600" fill="var(--foreground)">
+        {label.length > 16 ? `${label.slice(0, 15)}…` : label}
+      </text>
+      <text x="12" y="34" fontSize="9" fill="var(--muted-foreground)">
+        {sub}
+      </text>
+    </g>
+  );
+}

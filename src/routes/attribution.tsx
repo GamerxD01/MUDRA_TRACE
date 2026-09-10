@@ -1,0 +1,182 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { mockCases, shortAddr } from "@/lib/intel/data";
+import { setActiveCase, useActiveCase } from "@/lib/intel/store";
+import { Meter, Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
+import { Copilot } from "@/components/intel/Copilot";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/attribution")({
+  head: () => ({
+    meta: [
+      { title: "VASP Attribution Engine — TRACE-X" },
+      {
+        name: "description",
+        content:
+          "Ranked exchange and VASP candidates with weighted evidence, hop distance, deposit relationship and full attribution reasoning.",
+      },
+      { property: "og:title", content: "TRACE-X VASP Attribution Engine" },
+      { property: "og:description", content: "Ranked VASP candidates with explainable evidence scoring." },
+    ],
+  }),
+  component: AttributionPage,
+});
+
+function AttributionPage() {
+  const activeCase = useActiveCase();
+  const [openId, setOpenId] = useState<string | null>(activeCase.attributions[0]?.entityId ?? null);
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={`${activeCase.id} · ${activeCase.chain}`}
+        title="VASP Attribution Engine"
+        description="Candidates are ranked by weighted evidence, not by proximity alone. Every score is fully decomposed below."
+        actions={
+          <select
+            value={activeCase.id}
+            onChange={(e) => setActiveCase(e.target.value)}
+            className="mono h-8 rounded-sm border border-border bg-surface px-2 text-xs"
+          >
+            {mockCases.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.id} — {c.type}
+              </option>
+            ))}
+          </select>
+        }
+      />
+
+      {activeCase.attributions.length === 0 ? (
+        <Panel>
+          <p className="text-sm text-muted-foreground">
+            No VASP candidate exceeded the attribution threshold. Recommend continued monitoring.
+          </p>
+        </Panel>
+      ) : null}
+
+      <div className="space-y-3">
+        {activeCase.attributions.map((a, i) => {
+          const open = openId === a.entityId;
+          const matchedWeight = a.evidence.filter((e) => e.matched).reduce((s, e) => s + e.weight, 0);
+          return (
+            <Panel key={a.entityId} bodyClassName="p-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="mono text-lg text-muted-foreground">#{i + 1}</span>
+                <span className="text-xl font-semibold text-vasp">{a.entityName}</span>
+                <Tag tone="info">{a.hops} HOPS</Tag>
+                <Tag tone={a.directDeposit === "YES" ? "primary" : "neutral"}>
+                  DIRECT DEPOSIT {a.directDeposit}
+                </Tag>
+                <Tag>{a.evidence.filter((e) => e.matched).length} INDICATORS</Tag>
+                <span className="mono ml-auto text-2xl">{a.confidence}%</span>
+              </div>
+              <div className="mt-2">
+                <Meter value={a.confidence} />
+              </div>
+              <div className="mono mt-2 text-xs text-muted-foreground">
+                Deposit address {shortAddr(a.depositAddress, 14, 8)} · matched evidence weight{" "}
+                {matchedWeight}%
+              </div>
+
+              <button
+                onClick={() => setOpenId(open ? null : a.entityId)}
+                className="mt-3 flex items-center gap-1.5 text-[0.6875rem] font-semibold tracking-wider text-primary"
+              >
+                WHY THIS ATTRIBUTION?
+                <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
+              </button>
+
+              {open ? (
+                <div className="mt-3 grid gap-4 lg:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <div className="label-xs">Attribution evidence</div>
+                    {a.evidence.map((e) => (
+                      <div
+                        key={e.label}
+                        className="flex items-start gap-2.5 rounded-sm border border-border bg-surface/60 p-2.5"
+                      >
+                        <span className={e.matched ? "text-low" : "text-muted-foreground"}>
+                          {e.matched ? "✓" : "✕"}
+                        </span>
+                        <div className="flex-1">
+                          <div className="flex justify-between text-xs font-semibold">
+                            <span>{e.label}</span>
+                            <span className="mono">{e.weight}%</span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-muted-foreground">{e.detail}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <div className="label-xs">Evidence score breakdown</div>
+                    <div className="mt-2 space-y-2">
+                      {a.evidence.map((e) => (
+                        <div key={e.label}>
+                          <div className="flex justify-between text-xs">
+                            <span className={e.matched ? "" : "text-muted-foreground line-through"}>
+                              {e.label}
+                            </span>
+                            <span className="mono">{e.weight}%</span>
+                          </div>
+                          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                            <div
+                              className={cn("h-full rounded-full", e.matched ? "bg-primary" : "bg-muted")}
+                              style={{ width: `${(e.weight / 35) * 100}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                      <div className="flex justify-between border-t border-border pt-2 text-xs font-semibold">
+                        <span>Total weight satisfied</span>
+                        <span className="mono text-primary">{matchedWeight}%</span>
+                      </div>
+                    </div>
+                    <p className="mt-3 rounded-sm border border-border bg-surface/60 p-2.5 text-xs leading-relaxed text-muted-foreground">
+                      {a.narrative}
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+            </Panel>
+          );
+        })}
+      </div>
+
+      {activeCase.attributions[0] ? (
+        <Panel title="Recommended action">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="label-xs">Recommended VASP</div>
+              <div className="text-xl font-semibold text-vasp">
+                {activeCase.attributions[0].entityName}
+              </div>
+              <Mono className="text-xs text-muted-foreground">
+                confidence {activeCase.attributions[0].confidence}% ·{" "}
+                {activeCase.attributions[0].evidence.filter((e) => e.matched).length} indicators
+              </Mono>
+            </div>
+            <div className="flex gap-2">
+              <Link
+                to="/requests"
+                className="rounded-sm border border-primary/40 bg-primary/10 px-3 py-2 text-[0.6875rem] font-semibold tracking-wider text-primary"
+              >
+                GENERATE DISCLOSURE REQUEST
+              </Link>
+              <Link
+                to="/reports"
+                className="rounded-sm border border-border bg-surface px-3 py-2 text-[0.6875rem] font-semibold tracking-wider text-muted-foreground"
+              >
+                GENERATE REPORT
+              </Link>
+            </div>
+          </div>
+        </Panel>
+      ) : null}
+
+      <Copilot activeCase={activeCase} />
+    </>
+  );
+}

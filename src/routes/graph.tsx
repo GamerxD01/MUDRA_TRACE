@@ -1,0 +1,50 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { mockCases } from "@/lib/intel/data";
+import { setActiveCase, useActiveCase } from "@/lib/intel/store";
+import { PageHeader } from "@/components/intel/primitives";
+import { FlowGraph } from "@/components/intel/FlowGraph";
+import { Copilot } from "@/components/intel/Copilot";
+
+export const Route = createFileRoute("/graph")({
+  head: () => ({
+    meta: [
+      { title: "Fund Flow Graph — TRACE-X" },
+      {
+        name: "description",
+        content:
+          "Interactive cryptocurrency fund flow graph with intermediary wallets, mixers, bridges and one-click tracing to the nearest VASP.",
+      },
+      { property: "og:title", content: "TRACE-X Fund Flow Graph" },
+      { property: "og:description", content: "Interactive transaction graph with VASP path tracing." },
+    ],
+  }),
+  component: GraphPage,
+});
+
+function GraphPage() {
+  const activeCase = useActiveCase();
+  return (
+    <>
+      <PageHeader
+        eyebrow={`${activeCase.id} · ${activeCase.chainPath ?? activeCase.chain}`}
+        title="Fund Flow Graph"
+        description="Drag to pan, scroll to zoom, click a node to inspect, double-click to collapse a branch."
+        actions={
+          <select
+            value={activeCase.id}
+            onChange={(e) => setActiveCase(e.target.value)}
+            className="mono h-8 rounded-sm border border-border bg-surface px-2 text-xs"
+          >
+            {mockCases.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.id} — {c.type}
+              </option>
+            ))}
+          </select>
+        }
+      />
+      <FlowGraph graph={activeCase.graph} vaspName={activeCase.vasp} height={640} />
+      <Copilot activeCase={activeCase} />
+    </>
+  );
+}

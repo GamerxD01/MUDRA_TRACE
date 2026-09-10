@@ -1,0 +1,474 @@
+import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { caseById, shortAddr, transactionsForCase } from "@/lib/intel/data";
+import { setActiveCase } from "@/lib/intel/store";
+import {
+  KeyValue,
+  Meter,
+  Mono,
+  PageHeader,
+  Panel,
+  RiskChip,
+  RiskGauge,
+  Tag,
+} from "@/components/intel/primitives";
+import { FlowGraph } from "@/components/intel/FlowGraph";
+import { Copilot } from "@/components/intel/Copilot";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
+import { severityBg, statusTone, usd, utc } from "@/lib/intel/format";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+
+export const Route = createFileRoute("/investigations/$caseId")({
+  head: ({ params }) => ({
+    meta: [
+      { title: `${params.caseId} — TRACE-X Case Workspace` },
+      {
+        name: "description",
+        content: `Investigation workspace for ${params.caseId}: fund flow, entities, VASP attribution, risk scoring and disclosure requests.`,
+      },
+      { property: "og:title", content: `${params.caseId} — TRACE-X` },
+      { property: "og:description", content: "Crypto investigation workspace with attribution evidence." },
+    ],
+  }),
+  loader: ({ params }) => {
+    const c = caseById(params.caseId);
+    if (!c) throw notFound();
+    return { caseId: c.id };
+  },
+  component: CaseWorkspace,
+});
+
+function CaseWorkspace() {
+  const { caseId } = Route.useParams();
+  const c = caseById(caseId)!;
+  const txs = transactionsForCase(c.id).slice(0, 12);
+  const [notes, setNotes] = useState(c.notes);
+  const [draft, setDraft] = useState("");
+  const navigate = useNavigate();
+
+  useEffect(() => setActiveCase(c.id), [c.id]);
+
+  const top = c.attributions[0];
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={`${c.fir} · Priority ${c.priority} · Opened ${utc(c.opened)}`}
+        title={c.name}
+        description={c.summary}
+        actions={
+          <>
+            <span
+              className={cn(
+                "rounded-sm border px-2.5 py-1 text-[0.625rem] font-semibold tracking-wider",
+                statusTone(c.status),
+              )}
+            >
+              {c.status}
+            </span>
+            <Button
+              variant="outline"
+              className="h-8 text-[0.6875rem] tracking-wider"
+              onClick={() => navigate({ to: "/reports" })}
+            >
+              GENERATE REPORT
+            </Button>
+            <Button
+              className="h-8 text-[0.6875rem] tracking-wider"
+              onClick={() => navigate({ to: "/requests" })}
+            >
+              VASP REQUEST
+            </Button>
+          </>
+        }
+      />
+
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+        <Panel bodyClassName="p-3">
+          <div className="label-xs">Primary wallet</div>
+          <Link to="/wallet" search={{ address: c.primaryWallet }}>
+            <Mono className="mt-1 block text-primary hover:underline">
+              {shortAddr(c.primaryWallet, 14, 8)}
+            </Mono>
+          </Link>
+          <div className="mt-1 text-xs text-muted-foreground">{c.chainPath ?? c.chain}</div>
+        </Panel>
+        <Panel bodyClassName="p-3">
+          <div className="label-xs">Risk</div>
+          <div className="mt-1">
+            <RiskChip score={c.risk} />
+          </div>
+          <div className="mt-2">
+            <Meter value={c.risk} tone="risk" />
+          </div>
+        </Panel>
+        <Panel bodyClassName="p-3">
+          <div className="label-xs">Attributed VASP</div>
+          <div className="mt-1 text-lg font-semibold text-vasp">{c.vasp ?? "Unattributed"}</div>
+          <div className="mono text-xs text-muted-foreground">
+            {c.confidence ? `${c.confidence}% confidence` : "below threshold"}
+          </div>
+        </Panel>
+        <Panel bodyClassName="p-3">
+          <div className="label-xs">Traced value</div>
+          <div className="mono mt-1 text-lg font-semibold">{usd(c.amountUsd)}</div>
+          <div className="text-xs text-muted-foreground">{c.graph.edges.length} traced flows</div>
+        </Panel>
+        <Panel bodyClassName="p-3">
+          <div className="label-xs">Investigator</div>
+          <div className="mt-1 text-sm">{c.investigator}</div>
+          <div className="text-xs text-muted-foreground">Updated {utc(c.updated)}</div>
+        </Panel>
+      </div>
+
+      <Tabs defaultValue="overview">
+        <TabsList className="flex h-auto flex-wrap justify-start gap-1 bg-transparent p-0">
+          {[
+            "overview",
+            "wallets",
+            "transactions",
+            "fund flow",
+            "entities",
+            "attribution",
+            "risk",
+            "evidence",
+            "notes",
+          ].map((t) => (
+            <TabsTrigger
+              key={t}
+              value={t}
+              className="rounded-sm border border-border bg-surface px-3 py-1.5 text-[0.6875rem] font-semibold tracking-wider uppercase data-[state=active]:border-primary/50 data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
+            >
+              {t}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+
+        <TabsContent value="overview" className="mt-4 grid gap-5 xl:grid-cols-3">
+          <Panel title="Investigation timeline" className="xl:col-span-2" bodyClassName="p-0">
+            <ol className="relative px-4 py-3">
+              {c.timeline.map((t, i) => (
+                <li key={i} className="relative flex gap-4 pb-4 last:pb-0">
+                  <div className="flex flex-col items-center">
+                    <span
+                      className={cn(
+                        "mt-1 size-2.5 rounded-full border",
+                        t.kind === "alert"
+                          ? "border-critical bg-critical/40"
+                          : t.kind === "detection"
+                            ? "border-medium bg-medium/40"
+                            : t.kind === "system"
+                              ? "border-primary bg-primary/40"
+                              : "border-border bg-surface-2",
+                      )}
+                    />
+                    {i < c.timeline.length - 1 ? (
+                      <span className="w-px flex-1 bg-border" />
+                    ) : null}
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-baseline gap-2">
+                      <Mono className="text-primary">{t.time}</Mono>
+                      <span className="text-[0.625rem] tracking-wider text-muted-foreground">
+                        {t.date}
+                      </span>
+                    </div>
+                    <div className="text-sm">{t.title}</div>
+                    <div className="text-xs text-muted-foreground">{t.detail}</div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </Panel>
+
+          <div className="space-y-5">
+            <Panel title="Detected typologies" bodyClassName="space-y-2">
+              {c.typologies.map((t) => (
+                <div key={t.id} className="rounded-sm border border-border bg-surface/60 p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold tracking-wider uppercase">{t.name}</span>
+                    <span
+                      className={cn(
+                        "rounded-sm border px-1.5 py-0.5 text-[0.5625rem] font-semibold tracking-wider",
+                        severityBg(t.severity),
+                      )}
+                    >
+                      {t.severity}
+                    </span>
+                  </div>
+                  <div className="mt-1.5">
+                    <Meter value={t.confidence} />
+                  </div>
+                  <div className="mono mt-1 text-[0.625rem] text-muted-foreground">
+                    {t.confidence}% · {t.evidence}
+                  </div>
+                </div>
+              ))}
+            </Panel>
+            <Panel title="Case metadata">
+              <KeyValue k="FIR" v={c.fir} />
+              <KeyValue k="Type" v={c.type} />
+              <KeyValue k="Opened" v={utc(c.opened)} />
+              <KeyValue k="Priority" v={c.priority} />
+              <KeyValue k="Graph nodes" v={c.graph.nodes.length} />
+            </Panel>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="wallets" className="mt-4">
+          <Panel title="Suspect and related wallets" bodyClassName="p-0">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-left">
+                  {["Node", "Role", "Address", "Chain", "Risk"].map((h) => (
+                    <th key={h} className="label-xs px-4 py-2">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {c.graph.nodes.map((n) => (
+                  <tr key={n.id} className="border-b border-border/50 last:border-0 hover:bg-surface/60">
+                    <td className="px-4 py-2.5 text-xs">{n.label}</td>
+                    <td className="px-4 py-2.5">
+                      <Tag tone={n.kind === "vasp" ? "vasp" : "neutral"}>{n.kind}</Tag>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <Mono className="text-muted-foreground">{n.sub}</Mono>
+                    </td>
+                    <td className="px-4 py-2.5 text-xs">{n.chain}</td>
+                    <td className="px-4 py-2.5">
+                      <RiskChip score={n.risk} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+        </TabsContent>
+
+        <TabsContent value="transactions" className="mt-4">
+          <Panel
+            title="Recent transactions"
+            action={
+              <Link to="/transactions" className="text-[0.6875rem] tracking-wider text-primary">
+                FULL EXPLORER →
+              </Link>
+            }
+            bodyClassName="p-0"
+          >
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-left">
+                  {["Timestamp", "Hash", "Dir", "Counterparty", "Amount", "USD", "Risk"].map((h) => (
+                    <th key={h} className="label-xs px-4 py-2">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {txs.map((t) => (
+                  <tr key={t.id} className="border-b border-border/50 last:border-0 hover:bg-surface/60">
+                    <td className="px-4 py-2">
+                      <Mono className="text-[0.6875rem] text-muted-foreground">{utc(t.timestamp)}</Mono>
+                    </td>
+                    <td className="px-4 py-2">
+                      <Mono className="text-primary">{shortAddr(t.hash, 10, 6)}</Mono>
+                    </td>
+                    <td className="px-4 py-2">
+                      <span className={t.direction === "IN" ? "text-low" : "text-high"}>
+                        {t.direction}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2 text-xs">{t.counterpartyLabel}</td>
+                    <td className="px-4 py-2">
+                      <Mono>
+                        {t.amount} {t.asset}
+                      </Mono>
+                    </td>
+                    <td className="px-4 py-2">
+                      <Mono>{usd(t.usd)}</Mono>
+                    </td>
+                    <td className="px-4 py-2">
+                      <RiskChip score={t.risk} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+        </TabsContent>
+
+        <TabsContent value="fund flow" className="mt-4">
+          <FlowGraph graph={c.graph} vaspName={c.vasp} height={600} />
+        </TabsContent>
+
+        <TabsContent value="entities" className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from(new Set(c.graph.nodes.filter((n) => n.kind !== "unknown").map((n) => n.label))).map(
+            (label) => {
+              const n = c.graph.nodes.find((x) => x.label === label)!;
+              return (
+                <Panel key={label} bodyClassName="p-3">
+                  <div className="flex items-center justify-between">
+                    <Tag tone={n.kind === "vasp" ? "vasp" : "primary"}>{n.kind}</Tag>
+                    <RiskChip score={n.risk} />
+                  </div>
+                  <div className="mt-2 text-sm font-semibold">{n.label}</div>
+                  <Mono className="text-muted-foreground">{n.sub}</Mono>
+                  <Link
+                    to="/entities"
+                    search={{ id: "binance" }}
+                    className="mt-2 block text-[0.6875rem] tracking-wider text-primary hover:underline"
+                  >
+                    OPEN ENTITY INTELLIGENCE →
+                  </Link>
+                </Panel>
+              );
+            },
+          )}
+        </TabsContent>
+
+        <TabsContent value="attribution" className="mt-4 space-y-3">
+          {c.attributions.length === 0 ? (
+            <Panel>
+              <p className="text-sm text-muted-foreground">
+                No VASP candidate exceeded the attribution threshold for this case.
+              </p>
+            </Panel>
+          ) : (
+            c.attributions.map((a, i) => (
+              <Panel key={a.entityId} bodyClassName="p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="mono text-lg text-muted-foreground">#{i + 1}</span>
+                    <span className="text-lg font-semibold text-vasp">{a.entityName}</span>
+                    <Tag tone="info">{a.hops} HOPS</Tag>
+                    <Tag tone={a.directDeposit === "YES" ? "primary" : "neutral"}>
+                      DIRECT DEPOSIT {a.directDeposit}
+                    </Tag>
+                  </div>
+                  <div className="mono text-2xl">{a.confidence}%</div>
+                </div>
+                <div className="mt-2">
+                  <Meter value={a.confidence} />
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{a.narrative}</p>
+              </Panel>
+            ))
+          )}
+          <Link
+            to="/attribution"
+            className="inline-block text-[0.6875rem] tracking-wider text-primary hover:underline"
+          >
+            OPEN ATTRIBUTION ENGINE →
+          </Link>
+        </TabsContent>
+
+        <TabsContent value="risk" className="mt-4 grid gap-5 lg:grid-cols-3">
+          <Panel title="Overall risk" className="lg:col-span-1">
+            <div className="flex justify-center py-2">
+              <RiskGauge score={c.riskProfile.score} />
+            </div>
+          </Panel>
+          <Panel title="Risk categories" className="lg:col-span-1" bodyClassName="space-y-2.5">
+            {c.riskProfile.categories.map((cat) => (
+              <div key={cat.name}>
+                <div className="flex justify-between text-xs">
+                  <span className="text-muted-foreground">{cat.name}</span>
+                  <span className="mono">{cat.score}</span>
+                </div>
+                <div className="mt-1">
+                  <Meter value={cat.score} tone="risk" />
+                </div>
+              </div>
+            ))}
+          </Panel>
+          <Panel title="Score contributions" className="lg:col-span-1" bodyClassName="space-y-1.5">
+            {c.riskProfile.factors.map((f) => (
+              <div
+                key={f.reason}
+                className="flex items-center justify-between rounded-sm border border-border bg-surface/60 px-2.5 py-1.5 text-xs"
+              >
+                <span>{f.reason}</span>
+                <span className="mono text-high">+{f.points}</span>
+              </div>
+            ))}
+          </Panel>
+        </TabsContent>
+
+        <TabsContent value="evidence" className="mt-4">
+          <Panel title="Evidence summary" bodyClassName="space-y-2">
+            {top ? (
+              top.evidence.map((e) => (
+                <div
+                  key={e.label}
+                  className="flex items-start gap-3 rounded-sm border border-border bg-surface/60 p-2.5"
+                >
+                  <span className={e.matched ? "text-low" : "text-muted-foreground"}>
+                    {e.matched ? "✓" : "✕"}
+                  </span>
+                  <div className="flex-1">
+                    <div className="flex justify-between text-xs font-semibold">
+                      <span>{e.label}</span>
+                      <span className="mono">{e.weight}%</span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{e.detail}</p>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-muted-foreground">No attribution evidence recorded.</p>
+            )}
+          </Panel>
+        </TabsContent>
+
+        <TabsContent value="notes" className="mt-4">
+          <Panel title="Investigator notes" bodyClassName="space-y-3">
+            {notes.map((n) => (
+              <div key={n.id} className="rounded-sm border border-border bg-surface/60 p-3">
+                <div className="flex justify-between text-[0.625rem] tracking-wider text-muted-foreground uppercase">
+                  <span>{n.author}</span>
+                  <span className="mono">{utc(n.time)}</span>
+                </div>
+                <p className="mt-1.5 text-sm">{n.body}</p>
+              </div>
+            ))}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!draft.trim()) return;
+                setNotes((l) => [
+                  ...l,
+                  {
+                    id: `local-${l.length}`,
+                    author: c.investigator,
+                    time: new Date().toISOString(),
+                    body: draft,
+                  },
+                ]);
+                setDraft("");
+                toast.success("Note saved to case file");
+              }}
+              className="space-y-2"
+            >
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                rows={3}
+                placeholder="Add an investigator note…"
+                className="w-full rounded-sm border border-border bg-surface p-2 text-xs outline-none focus:border-primary/50"
+              />
+              <Button className="h-8 text-[0.6875rem] tracking-wider">ADD NOTE</Button>
+            </form>
+          </Panel>
+        </TabsContent>
+      </Tabs>
+
+      <Copilot activeCase={c} />
+    </>
+  );
+}

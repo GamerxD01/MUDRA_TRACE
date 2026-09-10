@@ -1,0 +1,213 @@
+import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { riskBg, riskBand } from "@/lib/intel/format";
+
+export function Panel({
+  title,
+  action,
+  children,
+  className,
+  bodyClassName,
+}: {
+  title?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  bodyClassName?: string;
+}) {
+  return (
+    <section className={cn("panel flex flex-col", className)}>
+      {title ? (
+        <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+          <h2 className="label-xs text-foreground/80">{title}</h2>
+          {action}
+        </header>
+      ) : null}
+      <div className={cn("p-4", bodyClassName)}>{children}</div>
+    </section>
+  );
+}
+
+export function PageHeader({
+  eyebrow,
+  title,
+  description,
+  actions,
+}: {
+  eyebrow?: string;
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
+      <div>
+        {eyebrow ? <div className="label-xs mb-1">{eyebrow}</div> : null}
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {description ? (
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</p>
+        ) : null}
+      </div>
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+    </div>
+  );
+}
+
+export function Mono({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return <span className={cn("mono text-[0.8125rem]", className)}>{children}</span>;
+}
+
+export function RiskChip({ score, label }: { score: number; label?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[0.6875rem] font-semibold tracking-wider",
+        riskBg(score),
+      )}
+    >
+      {label ?? riskBand(score)} {score}
+    </span>
+  );
+}
+
+export function Tag({
+  children,
+  tone = "neutral",
+  className,
+}: {
+  children: ReactNode;
+  tone?: "neutral" | "primary" | "vasp" | "info";
+  className?: string;
+}) {
+  const tones = {
+    neutral: "border-border bg-surface text-muted-foreground",
+    primary: "border-primary/40 bg-primary/10 text-primary",
+    vasp: "border-vasp/40 bg-vasp/10 text-vasp",
+    info: "border-info/40 bg-info/10 text-info",
+  };
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-sm border px-2 py-0.5 text-[0.6875rem] font-semibold tracking-wider uppercase",
+        tones[tone],
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function StatTile({
+  label,
+  value,
+  delta,
+  tone,
+}: {
+  label: string;
+  value: string;
+  delta?: string;
+  tone?: "critical" | "primary";
+}) {
+  return (
+    <div className="panel relative overflow-hidden px-4 py-3">
+      <div className="scanline absolute inset-x-0 top-0 h-px opacity-60" />
+      <div className="label-xs">{label}</div>
+      <div
+        className={cn(
+          "mono mt-1 text-2xl font-semibold tracking-tight",
+          tone === "critical" ? "text-critical" : tone === "primary" ? "text-primary" : "",
+        )}
+      >
+        {value}
+      </div>
+      {delta ? (
+        <div className="mt-0.5 text-[0.6875rem] text-muted-foreground">{delta}</div>
+      ) : null}
+    </div>
+  );
+}
+
+export function Meter({
+  value,
+  tone = "primary",
+}: {
+  value: number;
+  tone?: "primary" | "risk";
+}) {
+  const color =
+    tone === "risk"
+      ? value >= 90
+        ? "bg-critical"
+        : value >= 70
+          ? "bg-high"
+          : value >= 40
+            ? "bg-medium"
+            : "bg-low"
+      : "bg-primary";
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+      <div
+        className={cn("h-full rounded-full transition-all duration-700", color)}
+        style={{ width: `${Math.min(100, Math.max(0, value))}%` }}
+      />
+    </div>
+  );
+}
+
+export function KeyValue({ k, v }: { k: string; v: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-b border-border/60 py-2 last:border-0">
+      <span className="label-xs">{k}</span>
+      <span className="text-right text-sm">{v}</span>
+    </div>
+  );
+}
+
+export function RiskGauge({ score }: { score: number }) {
+  const r = 54;
+  const c = Math.PI * r;
+  const band = riskBand(score);
+  const stroke =
+    band === "CRITICAL"
+      ? "var(--critical)"
+      : band === "HIGH"
+        ? "var(--high)"
+        : band === "MEDIUM"
+          ? "var(--medium)"
+          : "var(--low)";
+  return (
+    <div className="relative w-[160px]">
+      <svg viewBox="0 0 140 80" className="w-full">
+        <path
+          d="M 16 74 A 54 54 0 0 1 124 74"
+          fill="none"
+          stroke="var(--surface-2)"
+          strokeWidth="10"
+          strokeLinecap="round"
+        />
+        <path
+          d="M 16 74 A 54 54 0 0 1 124 74"
+          fill="none"
+          stroke={stroke}
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeDasharray={`${(score / 100) * c} ${c}`}
+          className="transition-all duration-1000"
+        />
+      </svg>
+      <div className="absolute inset-x-0 bottom-0 text-center">
+        <div className="mono text-3xl font-semibold leading-none" style={{ color: stroke }}>
+          {score}
+        </div>
+        <div className="label-xs mt-1">{band} RISK</div>
+      </div>
+    </div>
+  );
+}

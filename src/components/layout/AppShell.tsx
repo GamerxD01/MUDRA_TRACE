@@ -1,0 +1,153 @@
+import { Link, useRouterState } from "@tanstack/react-router";
+import {
+  Activity,
+  AlertTriangle,
+  Boxes,
+  Building2,
+  FileText,
+  Gauge,
+  LayoutGrid,
+  Network,
+  Plug,
+  Search,
+  Settings,
+  ShieldCheck,
+  Share2,
+  Table2,
+  Wallet,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { mockAlerts, networkStatus } from "@/lib/intel/data";
+import { useActiveCase } from "@/lib/intel/store";
+import { CommandPalette } from "@/components/intel/CommandPalette";
+import { NewInvestigation } from "@/components/intel/NewInvestigation";
+
+const NAV = [
+  { to: "/", label: "Command Center", icon: LayoutGrid },
+  { to: "/investigations", label: "Investigations", icon: Boxes },
+  { to: "/wallet", label: "Wallet Intelligence", icon: Wallet },
+  { to: "/transactions", label: "Transaction Explorer", icon: Table2 },
+  { to: "/graph", label: "Fund Flow Graph", icon: Share2 },
+  { to: "/attribution", label: "VASP Attribution", icon: ShieldCheck },
+  { to: "/entities", label: "Entity Intelligence", icon: Building2 },
+  { to: "/risk", label: "Risk & Typology", icon: Gauge },
+  { to: "/cross-chain", label: "Cross-Chain Intelligence", icon: Network },
+  { to: "/alerts", label: "Alerts", icon: AlertTriangle },
+  { to: "/reports", label: "Reports", icon: FileText },
+  { to: "/requests", label: "VASP Requests", icon: Activity },
+  { to: "/integrations", label: "API / Integrations", icon: Plug },
+  { to: "/settings", label: "System Settings", icon: Settings },
+] as const;
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const activeCase = useActiveCase();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const openAlerts = mockAlerts.filter((a) => !a.ack).length;
+  const degraded = networkStatus.filter((n) => n.status !== "CONNECTED").length;
+
+  return (
+    <div className="flex min-h-screen">
+      <CommandPalette />
+      <aside className="sticky top-0 flex h-screen w-[248px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
+        <div className="flex items-center gap-2.5 border-b border-sidebar-border px-4 py-3.5">
+          <div className="grid size-8 place-items-center rounded-sm border border-primary/50 bg-primary/10">
+            <Network className="size-4 text-primary" />
+          </div>
+          <div className="leading-tight">
+            <div className="text-sm font-semibold tracking-[0.18em]">TRACE-X</div>
+            <div className="text-[0.5625rem] tracking-[0.12em] text-muted-foreground uppercase">
+              VASP Attribution Engine
+            </div>
+          </div>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-2 py-3">
+          {NAV.map((item) => {
+            const active =
+              item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={cn(
+                  "group mb-0.5 flex items-center gap-2.5 rounded-sm px-2.5 py-2 text-[0.8125rem] transition-colors",
+                  active
+                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                    : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+                )}
+              >
+                <span
+                  className={cn(
+                    "h-4 w-px shrink-0 rounded-full transition-colors",
+                    active ? "bg-primary" : "bg-transparent",
+                  )}
+                />
+                <Icon className={cn("size-4", active && "text-primary")} />
+                <span className="truncate">{item.label}</span>
+                {item.to === "/alerts" && openAlerts > 0 ? (
+                  <span className="mono ml-auto rounded-sm bg-critical/15 px-1.5 text-[0.625rem] text-critical">
+                    {openAlerts}
+                  </span>
+                ) : null}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="space-y-2 border-t border-sidebar-border p-3">
+          <div className="rounded-sm border border-border bg-surface/60 p-2.5">
+            <div className="label-xs text-[0.5625rem]">Current case</div>
+            <Link
+              to="/investigations/$caseId"
+              params={{ caseId: activeCase.id }}
+              className="mono mt-0.5 block text-xs text-primary hover:underline"
+            >
+              {activeCase.id}
+            </Link>
+            <div className="truncate text-[0.6875rem] text-muted-foreground">{activeCase.type}</div>
+          </div>
+          <div className="flex items-center justify-between rounded-sm border border-border bg-surface/60 px-2.5 py-2 text-[0.6875rem]">
+            <span className="text-muted-foreground">Chain APIs</span>
+            <span className={degraded ? "text-medium" : "text-low"}>
+              {networkStatus.length - degraded}/{networkStatus.length} OK
+            </span>
+          </div>
+          <div className="flex items-center gap-2 rounded-sm border border-border bg-surface/60 px-2.5 py-2">
+            <div className="grid size-7 place-items-center rounded-sm bg-primary/15 text-[0.625rem] font-semibold text-primary">
+              RC
+            </div>
+            <div className="leading-tight">
+              <div className="text-xs">Insp. R. Chandrasekhar</div>
+              <div className="text-[0.625rem] text-muted-foreground">Cyber Crime Unit · Metro</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-background/85 px-5 py-2.5 backdrop-blur">
+          <button
+            onClick={() => window.dispatchEvent(new Event("tracex:open-palette"))}
+            className="flex h-8 flex-1 max-w-md items-center gap-2 rounded-sm border border-border bg-surface px-2.5 text-xs text-muted-foreground transition-colors hover:border-primary/40"
+          >
+            <Search className="size-3.5" />
+            Search wallet, tx hash, entity, case…
+            <kbd className="mono ml-auto rounded-sm border border-border px-1 text-[0.625rem]">
+              CTRL K
+            </kbd>
+          </button>
+          <span className="hidden items-center gap-1.5 rounded-sm border border-medium/40 bg-medium/10 px-2 py-1 text-[0.625rem] font-semibold tracking-wider text-medium lg:flex">
+            SIMULATED INVESTIGATION DATA
+          </span>
+          <span className="hidden items-center gap-1.5 text-[0.6875rem] text-muted-foreground md:flex">
+            <span className="size-1.5 animate-pulse rounded-full bg-low" />
+            SYSTEM NOMINAL
+          </span>
+          <NewInvestigation />
+        </header>
+        <main className="min-w-0 flex-1 space-y-5 p-5">{children}</main>
+      </div>
+    </div>
+  );
+}
