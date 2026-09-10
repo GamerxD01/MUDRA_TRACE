@@ -1,19 +1,28 @@
 import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
 import type { Alert, Investigation, Transaction, VaspRequest, Wallet } from "./types";
-import type { BuiltLiveCase } from "./live/build";
+import { buildLiveCase, type BuiltLiveCase } from "./live/build";
+import { lookupWallet } from "./live/chain.functions";
+import { isLookupError, isLiveChain, type LiveChain } from "./live/types";
 import {
+  clearAllCases as dbClearAllCases,
   deleteCase as dbDeleteCase,
+  deleteTracked,
   insertNote,
   loadAcks,
   loadCases,
   loadNotes,
   loadRequests,
+  loadTracked,
   removeRequest,
   saveAcks,
   saveCase,
   saveRequest,
   setRequestStatus,
+  touchTracked,
   updateCaseStatus,
+  upsertTracked,
+  type TrackedWalletRow,
 } from "./db";
 import {
   allTransactions,
@@ -24,12 +33,32 @@ import {
   deriveStats,
 } from "./derive";
 
+export interface TrackedWallet extends TrackedWalletRow {}
+
+/** A movement picked up by the wallet tracker while the app was open. */
+export interface LiveActivity {
+  id: string;
+  caseId: string;
+  address: string;
+  direction: "IN" | "OUT";
+  counterparty: string;
+  amount: number;
+  asset: string;
+  usd: number;
+  hash: string;
+  time: string;
+  seenAt: string;
+}
 
 let liveCases: BuiltLiveCase[] = [];
 let acks: string[] = [];
 let requests: VaspRequest[] = [];
 let extraNotes: Record<string, { id: string; author: string; time: string; body: string }[]> = {};
 let activeCaseId: string | null = null;
+let tracked: TrackedWallet[] = [];
+let activity: LiveActivity[] = [];
+let tracking = false;
+let lastSweep: string | null = null;
 let syncState: "idle" | "loading" | "ready" | "error" = "idle";
 let syncError: string | null = null;
 let version = 0;
