@@ -91,13 +91,38 @@ export function BulkIntake() {
 
   const summary = useMemo(() => {
     const done = rows.filter((r) => r.state === "done");
+    const tally = (pick: (r: BulkRow) => string | undefined) => {
+      const m = new Map<string, { wallets: number; value: number }>();
+      for (const r of done) {
+        const k = pick(r);
+        if (!k) continue;
+        const cur = m.get(k) ?? { wallets: 0, value: 0 };
+        m.set(k, { wallets: cur.wallets + 1, value: cur.value + (r.valueUsd ?? 0) });
+      }
+      return [...m.entries()].sort((a, b) => b[1].value - a[1].value);
+    };
     return {
       value: done.reduce((s, r) => s + (r.valueUsd ?? 0), 0),
       transfers: done.reduce((s, r) => s + (r.transfers ?? 0), 0),
       attributed: done.filter((r) => r.vasp).length,
       unhosted: done.filter((r) => !r.vasp).length,
+      highRisk: done.filter((r) => (r.risk ?? 0) >= 75).length,
+      byChain: tally((r) => r.chain),
+      byVasp: tally((r) => r.vasp ?? (r.state === "done" ? "Unhosted / no VASP reached" : undefined)),
     };
   }, [rows]);
+
+  /** Finished wallets first, highest risk on top — the queue reads as a triage list. */
+  const sortedRows = useMemo(
+    () =>
+      [...rows].sort((a, b) => {
+        const rank = (r: BulkRow) => (r.state === "done" ? 0 : r.state === "failed" ? 2 : 1);
+        if (rank(a) !== rank(b)) return rank(a) - rank(b);
+        if ((b.risk ?? -1) !== (a.risk ?? -1)) return (b.risk ?? -1) - (a.risk ?? -1);
+        return (b.valueUsd ?? 0) - (a.valueUsd ?? 0);
+      }),
+    [rows],
+  );
 
   const update = (key: string, patch: Partial<BulkRow>) =>
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
