@@ -116,20 +116,29 @@ export function StatTile({
   tone?: "critical" | "primary";
 }) {
   return (
-    <div className="panel relative overflow-hidden px-4 py-3">
-      <div className="scanline absolute inset-x-0 top-0 h-px opacity-60" />
-      <div className="label-xs">{label}</div>
+    <div className="panel relative flex h-[92px] flex-col justify-between overflow-hidden px-4 py-3 transition-colors hover:border-primary/30">
+      <div className="scanline absolute inset-x-0 top-0 h-px opacity-40" />
       <div
-        className={cn(
-          "mono mt-1 text-2xl font-semibold tracking-tight",
-          tone === "critical" ? "text-critical" : tone === "primary" ? "text-primary" : "",
-        )}
+        className="truncate text-[0.625rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase"
+        title={label}
       >
-        {value}
+        {label}
       </div>
-      {delta ? (
-        <div className="mt-0.5 text-[0.6875rem] text-muted-foreground">{delta}</div>
-      ) : null}
+      <div>
+        <div
+          className={cn(
+            "mono text-2xl leading-none font-semibold tracking-tight",
+            tone === "critical" ? "text-critical" : tone === "primary" ? "text-primary" : "",
+          )}
+        >
+          {value}
+        </div>
+        {delta ? (
+          <div className="mt-1 truncate text-[0.6875rem] text-muted-foreground" title={delta}>
+            {delta}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
