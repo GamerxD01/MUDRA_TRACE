@@ -177,7 +177,7 @@ function mapEvm(rows: unknown[], kind: LiveTransfer["kind"], nativeAsset: string
     .filter((t) => t.hash !== "" && t.to !== "");
 }
 
-async function fetchEvm(chain: Exclude<LiveChain, "Tron">, address: string): Promise<LiveWalletPayload> {
+async function fetchEvm(chain: EvmChain, address: string): Promise<LiveWalletPayload> {
   const apiKey = process.env["ETHERSCAN_API_KEY"];
   if (!apiKey) throw new ProviderError("ETHERSCAN_API_KEY is not configured");
   const chainId = EVM_CHAIN_ID[chain];
