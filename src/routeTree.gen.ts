@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AlertsRouteImport } from './routes/alerts'
 import { Route as AttributionRouteImport } from './routes/attribution'
+import { Route as BulkRouteImport } from './routes/bulk'
 import { Route as CrossChainRouteImport } from './routes/cross-chain'
 import { Route as EntitiesRouteImport } from './routes/entities'
 import { Route as GraphRouteImport } from './routes/graph'
@@ -38,6 +39,11 @@ const AlertsRoute = AlertsRouteImport.update({
 const AttributionRoute = AttributionRouteImport.update({
   id: '/attribution',
   path: '/attribution',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BulkRoute = BulkRouteImport.update({
+  id: '/bulk',
+  path: '/bulk',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CrossChainRoute = CrossChainRouteImport.update({
@@ -105,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/alerts': typeof AlertsRoute
   '/attribution': typeof AttributionRoute
+  '/bulk': typeof BulkRoute
   '/cross-chain': typeof CrossChainRoute
   '/entities': typeof EntitiesRoute
   '/graph': typeof GraphRoute
@@ -122,6 +129,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/alerts': typeof AlertsRoute
   '/attribution': typeof AttributionRoute
+  '/bulk': typeof BulkRoute
   '/cross-chain': typeof CrossChainRoute
   '/entities': typeof EntitiesRoute
   '/graph': typeof GraphRoute
@@ -140,6 +148,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/alerts': typeof AlertsRoute
   '/attribution': typeof AttributionRoute
+  '/bulk': typeof BulkRoute
   '/cross-chain': typeof CrossChainRoute
   '/entities': typeof EntitiesRoute
   '/graph': typeof GraphRoute
@@ -159,6 +168,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alerts'
     | '/attribution'
+    | '/bulk'
     | '/cross-chain'
     | '/entities'
     | '/graph'
@@ -176,6 +186,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alerts'
     | '/attribution'
+    | '/bulk'
     | '/cross-chain'
     | '/entities'
     | '/graph'
@@ -193,6 +204,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alerts'
     | '/attribution'
+    | '/bulk'
     | '/cross-chain'
     | '/entities'
     | '/graph'
@@ -211,6 +223,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AlertsRoute: typeof AlertsRoute
   AttributionRoute: typeof AttributionRoute
+  BulkRoute: typeof BulkRoute
   CrossChainRoute: typeof CrossChainRoute
   EntitiesRoute: typeof EntitiesRoute
   GraphRoute: typeof GraphRoute
@@ -246,6 +259,13 @@ declare module '@tanstack/react-router' {
       path: '/attribution'
       fullPath: '/attribution'
       preLoaderRoute: typeof AttributionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/bulk': {
+      id: '/bulk'
+      path: '/bulk'
+      fullPath: '/bulk'
+      preLoaderRoute: typeof BulkRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cross-chain': {
@@ -339,6 +359,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AlertsRoute: AlertsRoute,
   AttributionRoute: AttributionRoute,
+  BulkRoute: BulkRoute,
   CrossChainRoute: CrossChainRoute,
   EntitiesRoute: EntitiesRoute,
   GraphRoute: GraphRoute,
