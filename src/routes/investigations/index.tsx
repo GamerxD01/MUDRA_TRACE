@@ -56,8 +56,26 @@ function Investigations() {
       <PageHeader
         eyebrow="Case management"
         title="Investigations"
-        description="Every case here was opened by tracing a real wallet on-chain."
-        actions={<NewInvestigation />}
+        description="Every case here was opened by tracing a real wallet on-chain. Delete the ones you no longer need."
+        actions={
+          <>
+            {cases.length > 0 ? (
+              <button
+                onClick={() => {
+                  if (!window.confirm(`Delete all ${cases.length} cases? This cannot be undone.`))
+                    return;
+                  void clearWorkspace()
+                    .then(() => toast.success("All cases cleared"))
+                    .catch(() => toast.error("Could not clear the caseload"));
+                }}
+                className="h-8 rounded-sm border border-high/40 px-2.5 text-[0.6875rem] font-semibold tracking-wider text-high transition-colors hover:bg-high/10"
+              >
+                CLEAR ALL CASES
+              </button>
+            ) : null}
+            <NewInvestigation />
+          </>
+        }
       />
 
       {cases.length === 0 ? <EmptyState title="No cases open" /> : null}
