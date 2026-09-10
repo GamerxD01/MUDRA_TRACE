@@ -1,12 +1,20 @@
 import type { Chain } from "../types";
 
-export type LiveChain = "Ethereum" | "BNB Chain" | "Polygon" | "Tron";
+export type LiveChain = "Ethereum" | "BNB Chain" | "Polygon" | "Tron" | "Bitcoin";
 
-export const LIVE_CHAINS: LiveChain[] = ["Ethereum", "BNB Chain", "Polygon", "Tron"];
+export const LIVE_CHAINS: LiveChain[] = [
+  "Ethereum",
+  "BNB Chain",
+  "Polygon",
+  "Tron",
+  "Bitcoin",
+];
 
 export function isLiveChain(c: Chain | string): c is LiveChain {
   return (LIVE_CHAINS as string[]).includes(c);
 }
+
+const BTC_ADDRESS = /^(bc1[a-zA-HJ-NP-Z0-9]{25,87}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/;
 
 export interface LiveTransfer {
   hash: string;
@@ -57,11 +65,13 @@ export function detectChain(address: string): LiveChain | null {
   const a = address.trim();
   if (/^0x[a-fA-F0-9]{40}$/.test(a)) return "Ethereum";
   if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a)) return "Tron";
+  if (BTC_ADDRESS.test(a)) return "Bitcoin";
   return null;
 }
 
 export function isValidAddress(address: string, chain: LiveChain): boolean {
   const a = address.trim();
   if (chain === "Tron") return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a);
+  if (chain === "Bitcoin") return BTC_ADDRESS.test(a);
   return /^0x[a-fA-F0-9]{40}$/.test(a);
 }
