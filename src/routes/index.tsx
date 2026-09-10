@@ -5,6 +5,8 @@ import { ArrowUpRight, Radio } from "lucide-react";
 import { shortAddr } from "@/lib/intel/data";
 import { setActiveCase, useActiveCase, useAlerts, useCases, useFeed, useStats } from "@/lib/intel/store";
 import { chainHealth } from "@/lib/intel/live/health.functions";
+import { workspaceStats } from "@/lib/intel/db";
+import { usd as usdFmt } from "@/lib/intel/format";
 import { Meter, Mono, PageHeader, Panel, RiskChip, StatTile, Tag } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
 import { EmptyState } from "@/components/intel/EmptyState";
@@ -46,6 +48,14 @@ function CommandCenter() {
     staleTime: 30_000,
   });
 
+  /* Workspace totals are aggregated by the database, not the browser, so the
+     figures stay exact no matter how many transactions the workspace holds. */
+  const { data: scale } = useQuery({
+    queryKey: ["workspace-stats", cases.length],
+    queryFn: () => workspaceStats(),
+    refetchInterval: 60_000,
+  });
+
   const openCase = (id: string) => {
     setActiveCase(id);
     navigate({ to: "/investigations/$caseId", params: { caseId: id } });
@@ -70,6 +80,23 @@ function CommandCenter() {
           />
         ))}
       </div>
+
+      {scale ? (
+        <div className="grid grid-cols-2 gap-2 rounded-sm border border-border bg-surface/60 p-3 md:grid-cols-5">
+          {[
+            ["Shared cases", scale.cases.toLocaleString()],
+            ["Indexed transfers", scale.transactions.toLocaleString()],
+            ["Traced value", usdFmt(scale.total_usd)],
+            ["Counterparties", scale.counterparties.toLocaleString()],
+            ["High-risk transfers", scale.high_risk_transactions.toLocaleString()],
+          ].map(([k, v]) => (
+            <div key={k}>
+              <div className="label-xs">{k}</div>
+              <Mono className="text-sm">{v}</Mono>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {cases.length === 0 ? (
         <EmptyState
