@@ -152,6 +152,7 @@ function CaseWorkspace() {
         <TabsList className="flex h-auto flex-wrap justify-start gap-1 bg-transparent p-0">
           {[
             "overview",
+            "tracking",
             "wallets",
             "transactions",
             "fund flow",
