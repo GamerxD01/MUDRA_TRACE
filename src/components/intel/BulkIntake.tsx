@@ -430,6 +430,7 @@ export function BulkIntake() {
           ["Wallets traced", `${counts.done}`],
           ["Transfers indexed", summary.transfers.toLocaleString()],
           ["Value traced", usd(summary.value)],
+          ["High risk wallets", `${summary.highRisk}`],
           ["Reached a VASP / unhosted", `${summary.attributed} / ${summary.unhosted}`],
         ].map(([k, v]) => (
           <div key={k} className="rounded-sm border border-border bg-surface px-3 py-2">
@@ -462,7 +463,7 @@ export function BulkIntake() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {sortedRows.map((r) => (
                   <tr key={r.key} className="border-b border-border/50 last:border-0">
                     <td className="px-3 py-2">
                       <input
