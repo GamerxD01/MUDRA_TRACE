@@ -2,9 +2,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { shortAddr } from "@/lib/intel/data";
-import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
+import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
 import { Meter, Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
+import { EmptyState } from "@/components/intel/EmptyState";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/attribution")({
@@ -26,7 +27,25 @@ export const Route = createFileRoute("/attribution")({
 function AttributionPage() {
   const activeCase = useActiveCase();
   const cases = useCases();
-  const [openId, setOpenId] = useState<string | null>(activeCase.attributions[0]?.entityId ?? null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const attributions = activeCase?.attributions ?? [];
+  const expanded = openId ?? attributions[0]?.entityId ?? null;
+
+  if (!activeCase) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Attribution"
+          title="VASP Attribution Engine"
+          description="Ranks the nearest deposit-accepting exchange for a traced wallet using weighted on-chain evidence."
+        />
+        <EmptyState
+          title="No case selected"
+          detail="Trace a suspect wallet first — attribution runs against the counterparties found on-chain."
+        />
+      </>
+    );
+  }
 
   return (
     <>
@@ -49,7 +68,7 @@ function AttributionPage() {
         }
       />
 
-      {activeCase.attributions.length === 0 ? (
+      {attributions.length === 0 ? (
         <Panel>
           <p className="text-sm text-muted-foreground">
             No VASP candidate exceeded the attribution threshold. Recommend continued monitoring.
@@ -58,8 +77,8 @@ function AttributionPage() {
       ) : null}
 
       <div className="space-y-3">
-        {activeCase.attributions.map((a, i) => {
-          const open = openId === a.entityId;
+        {attributions.map((a, i) => {
+          const open = expanded === a.entityId;
           const matchedWeight = a.evidence.filter((e) => e.matched).reduce((s, e) => s + e.weight, 0);
           return (
             <Panel key={a.entityId} bodyClassName="p-4">
@@ -146,17 +165,17 @@ function AttributionPage() {
         })}
       </div>
 
-      {activeCase.attributions[0] ? (
+      {attributions[0] ? (
         <Panel title="Recommended action">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="label-xs">Recommended VASP</div>
               <div className="text-xl font-semibold text-vasp">
-                {activeCase.attributions[0].entityName}
+                {attributions[0].entityName}
               </div>
               <Mono className="text-xs text-muted-foreground">
-                confidence {activeCase.attributions[0].confidence}% ·{" "}
-                {activeCase.attributions[0].evidence.filter((e) => e.matched).length} indicators
+                confidence {attributions[0].confidence}% ·{" "}
+                {attributions[0].evidence.filter((e) => e.matched).length} indicators
               </Mono>
             </div>
             <div className="flex gap-2">

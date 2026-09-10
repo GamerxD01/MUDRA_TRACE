@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
+import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
 import {
   Meter,
   PageHeader,
@@ -8,6 +8,7 @@ import {
   Tag,
 } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
+import { EmptyState } from "@/components/intel/EmptyState";
 import { severityBg } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +43,19 @@ const CATALOGUE = [
 function RiskPage() {
   const c = useActiveCase();
   const cases = useCases();
+  if (!c) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Risk engine"
+          title="Risk & Typology Engine"
+          description="Composite risk scoring and laundering typology detection over real transaction behaviour."
+        />
+        <EmptyState title="Nothing scored yet" detail="Trace a wallet and its risk profile is computed from the transfers retrieved." />
+      </>
+    );
+  }
+
   const detected = new Set(c.typologies.map((t) => t.name));
 
   return (
@@ -98,7 +112,7 @@ function RiskPage() {
         </Panel>
       </div>
 
-      <Panel title="Detected typologies" bodyClassName="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <Panel title="Detected typologies (computed from on-chain behaviour)" bodyClassName="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {c.typologies.map((t) => (
           <div key={t.id} className="rounded-sm border border-border bg-surface/60 p-3">
             <div className="label-xs">Typology detected</div>

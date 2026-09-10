@@ -8,12 +8,22 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { mockCases, mockEntities, mockTransactions, mockWallets, shortAddr } from "@/lib/intel/data";
-import { setActiveCase } from "@/lib/intel/store";
+import { shortAddr } from "@/lib/intel/data";
+import {
+  setActiveCase,
+  useAllTransactions,
+  useCases,
+  useEntities,
+  useLiveCases,
+} from "@/lib/intel/store";
 
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
+  const cases = useCases();
+  const live = useLiveCases();
+  const entities = useEntities();
+  const transactions = useAllTransactions();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -39,69 +49,82 @@ export function CommandPalette() {
 
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
-      <CommandInput placeholder="Search blockchain intelligence — wallet, tx hash, entity, case…" />
+      <CommandInput placeholder="Search traced intelligence — wallet, tx hash, entity, case…" />
       <CommandList>
-        <CommandEmpty>No intelligence records matched.</CommandEmpty>
-        <CommandGroup heading="Cases">
-          {mockCases.map((c) => (
-            <CommandItem
-              key={c.id}
-              value={`${c.id} ${c.name} ${c.type}`}
-              onSelect={() =>
-                go(() => {
-                  setActiveCase(c.id);
-                  navigate({ to: "/investigations/$caseId", params: { caseId: c.id } });
-                })
-              }
-            >
-              <span className="mono text-xs text-primary">{c.id}</span>
-              <span className="truncate text-muted-foreground">{c.name}</span>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-        <CommandGroup heading="Wallets">
-          {mockWallets.map((w) => (
-            <CommandItem
-              key={w.address}
-              value={`${w.address} ${w.label}`}
-              onSelect={() => go(() => navigate({ to: "/wallet", search: { address: w.address } }))}
-            >
-              <span className="mono text-xs">{shortAddr(w.address, 10, 6)}</span>
-              <span className="text-muted-foreground">
-                {w.chain} · {w.label}
-              </span>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-        <CommandGroup heading="Entities">
-          {mockEntities.slice(0, 8).map((e) => (
-            <CommandItem
-              key={e.id}
-              value={`${e.name} ${e.type}`}
-              onSelect={() => go(() => navigate({ to: "/entities", search: { id: e.id } }))}
-            >
-              <span>{e.name}</span>
-              <span className="text-muted-foreground">{e.type}</span>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-        <CommandGroup heading="Recent transactions">
-          {mockTransactions.slice(0, 6).map((t) => (
-            <CommandItem
-              key={t.id}
-              value={t.hash}
-              onSelect={() =>
-                go(() => {
-                  setActiveCase(t.caseId);
-                  navigate({ to: "/transactions" });
-                })
-              }
-            >
-              <span className="mono text-xs">TX {shortAddr(t.hash, 12, 8)}</span>
-              <span className="text-muted-foreground">{t.chain}</span>
-            </CommandItem>
-          ))}
-        </CommandGroup>
+        <CommandEmpty>Nothing traced yet — run a wallet trace to populate search.</CommandEmpty>
+        {cases.length ? (
+          <CommandGroup heading="Cases">
+            {cases.map((c) => (
+              <CommandItem
+                key={c.id}
+                value={`${c.id} ${c.name} ${c.type} ${c.primaryWallet}`}
+                onSelect={() =>
+                  go(() => {
+                    setActiveCase(c.id);
+                    navigate({ to: "/investigations/$caseId", params: { caseId: c.id } });
+                  })
+                }
+              >
+                <span className="mono text-xs text-primary">{c.id}</span>
+                <span className="truncate text-muted-foreground">{c.name}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+        {live.length ? (
+          <CommandGroup heading="Wallets">
+            {live.map((c) => (
+              <CommandItem
+                key={c.wallet.address}
+                value={`${c.wallet.address} ${c.wallet.label}`}
+                onSelect={() =>
+                  go(() => {
+                    setActiveCase(c.investigation.id);
+                    navigate({ to: "/wallet", search: { address: c.wallet.address } });
+                  })
+                }
+              >
+                <span className="mono text-xs">{shortAddr(c.wallet.address, 10, 6)}</span>
+                <span className="text-muted-foreground">
+                  {c.wallet.chain} · {c.wallet.label}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+        {entities.length ? (
+          <CommandGroup heading="Entities">
+            {entities.slice(0, 8).map((e) => (
+              <CommandItem
+                key={e.id}
+                value={`${e.name} ${e.type}`}
+                onSelect={() => go(() => navigate({ to: "/entities", search: { id: e.id } }))}
+              >
+                <span>{e.name}</span>
+                <span className="text-muted-foreground">{e.type}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+        {transactions.length ? (
+          <CommandGroup heading="Recent transactions">
+            {transactions.slice(0, 8).map((t) => (
+              <CommandItem
+                key={t.id}
+                value={t.hash}
+                onSelect={() =>
+                  go(() => {
+                    setActiveCase(t.caseId);
+                    navigate({ to: "/transactions" });
+                  })
+                }
+              >
+                <span className="mono text-xs">TX {shortAddr(t.hash, 12, 8)}</span>
+                <span className="text-muted-foreground">{t.chain}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
       </CommandList>
     </CommandDialog>
   );

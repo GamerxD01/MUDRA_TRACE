@@ -1,6 +1,12 @@
 import type { Chain } from "../types";
 
-export type LiveChain = "Ethereum" | "BNB Chain" | "Polygon" | "Tron" | "Bitcoin";
+export type LiveChain =
+  | "Ethereum"
+  | "BNB Chain"
+  | "Polygon"
+  | "Tron"
+  | "Bitcoin"
+  | "Solana";
 
 export const LIVE_CHAINS: LiveChain[] = [
   "Ethereum",
@@ -8,6 +14,7 @@ export const LIVE_CHAINS: LiveChain[] = [
   "Polygon",
   "Tron",
   "Bitcoin",
+  "Solana",
 ];
 
 export function isLiveChain(c: Chain | string): c is LiveChain {
@@ -61,11 +68,14 @@ export function isLookupError(r: LiveLookupResult): r is LiveLookupError {
   return "error" in r;
 }
 
+const SOL_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
 export function detectChain(address: string): LiveChain | null {
   const a = address.trim();
   if (/^0x[a-fA-F0-9]{40}$/.test(a)) return "Ethereum";
   if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a)) return "Tron";
   if (BTC_ADDRESS.test(a)) return "Bitcoin";
+  if (SOL_ADDRESS.test(a)) return "Solana";
   return null;
 }
 
@@ -73,5 +83,6 @@ export function isValidAddress(address: string, chain: LiveChain): boolean {
   const a = address.trim();
   if (chain === "Tron") return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a);
   if (chain === "Bitcoin") return BTC_ADDRESS.test(a);
+  if (chain === "Solana") return SOL_ADDRESS.test(a) && !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a);
   return /^0x[a-fA-F0-9]{40}$/.test(a);
 }

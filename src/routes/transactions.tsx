@@ -3,7 +3,9 @@ import { useMemo, useState } from "react";
 import { ArrowUpDown, Download } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
-import { setActiveCase, useActiveCase, useCases, txForCase } from "@/lib/intel/store";
+import { setActiveCase, useActiveCase, useCaseTransactions, useCases } from "@/lib/intel/store";
+import { EmptyState } from "@/components/intel/EmptyState";
+import { txUrl } from "@/lib/intel/explorer";
 import { Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
 import { usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
@@ -42,9 +44,10 @@ function Explorer() {
   const [asc, setAsc] = useState(false);
   const [page, setPage] = useState(0);
   const [detail, setDetail] = useState<Transaction | null>(null);
+  const caseTx = useCaseTransactions(activeCase?.id ?? null);
 
   const rows = useMemo(() => {
-    const base = txForCase(activeCase.id).filter(
+    const base = caseTx.filter(
       (t) =>
         (dir === "ALL" || t.direction === dir) &&
         `${t.hash} ${t.counterparty} ${t.counterpartyLabel} ${t.entity} ${t.vasp ?? ""}`
@@ -56,7 +59,7 @@ function Explorer() {
       return asc ? x : -x;
     });
     return sorted;
-  }, [activeCase.id, q, dir, sortKey, asc]);
+  }, [caseTx, q, dir, sortKey, asc]);
 
   const pageRows = rows.slice(page * PAGE, page * PAGE + PAGE);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
@@ -72,7 +75,7 @@ function Explorer() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${activeCase.id}-transactions.csv`;
+    a.download = `${activeCase?.id ?? "trace"}-transactions.csv`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success(`Exported ${rows.length} transactions`);
@@ -90,12 +93,25 @@ function Explorer() {
     </button>
   );
 
+  if (!activeCase) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Ledger"
+          title="Transaction Explorer"
+          description="Normalised transfer ledger for a traced wallet."
+        />
+        <EmptyState title="No transactions" detail="Run a wallet trace to index its transfers here." />
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader
         eyebrow={`${activeCase.id} · ${activeCase.chain}`}
         title="Transaction Explorer"
-        description="Normalized ledger view across the selected case. Hashes are clickable for full transaction detail."
+        description="Live transfers retrieved from the chain for the selected case. Click any row for full detail and an explorer link."
         actions={
           <button
             onClick={exportCsv}
@@ -257,6 +273,16 @@ function Explorer() {
                 </div>
               ))}
             </div>
+          ) : null}
+          {detail ? (
+            <a
+              href={txUrl(detail.chain, detail.hash)}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 block rounded-sm border border-primary/40 bg-primary/10 py-1.5 text-center text-[0.6875rem] font-semibold tracking-wider text-primary"
+            >
+              VIEW ON PUBLIC BLOCK EXPLORER
+            </a>
           ) : null}
         </DialogContent>
       </Dialog>

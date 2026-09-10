@@ -103,7 +103,7 @@ function SettingsPage() {
           <KeyValue k="Jurisdiction" v="Metro Police Commissionerate" />
           <KeyValue k="Officer" v="Insp. R. Chandrasekhar" />
           <KeyValue k="Clearance" v={<Tag tone="primary">RESTRICTED</Tag>} />
-          <KeyValue k="Data mode" v={<Tag>SIMULATED</Tag>} />
+          <KeyValue k="Data mode" v={<Tag tone="primary">LIVE CHAIN APIs</Tag>} />
           <KeyValue k="Retention" v="7 years (evidence policy)" />
         </Panel>
       </div>

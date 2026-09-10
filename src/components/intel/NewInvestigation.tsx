@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { AlertTriangle, Check, Loader2, Radar, ScanSearch } from "lucide-react";
@@ -11,35 +11,43 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { ANALYSIS_STAGES, CHAINS, demoCase } from "@/lib/intel/data";
-import { addLiveCase, setActiveCase } from "@/lib/intel/store";
+import { addLiveCase } from "@/lib/intel/store";
 import { lookupWallet } from "@/lib/intel/live/chain.functions";
 import { buildLiveCase } from "@/lib/intel/live/build";
-import { detectChain, isLiveChain, isLookupError, isValidAddress } from "@/lib/intel/live/types";
-import type { LiveChain } from "@/lib/intel/live/types";
+import {
+  LIVE_CHAINS,
+  detectChain,
+  isLookupError,
+  isValidAddress,
+  type LiveChain,
+} from "@/lib/intel/live/types";
 import { cn } from "@/lib/utils";
 import { Meter } from "./primitives";
-import type { Chain } from "@/lib/intel/types";
 
 const LIVE_STAGES = [
   "Validating address format",
-  "Querying chain explorer for balance",
+  "Querying chain provider for balance",
   "Pulling native, internal and token transfers",
   "Expanding high-value counterparties (hop 2)",
-  "Matching against known entity address sets",
+  "Matching against known VASP address sets",
   "Scoring risk and detecting typologies",
   "Building fund-flow graph and attribution",
 ];
 
+function newCaseId() {
+  const d = new Date();
+  return `CASE-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<"LIVE" | "DEMO">("LIVE");
-  const [address, setAddress] = useState(demoCase.primaryWallet);
-  const [chain, setChain] = useState<Chain>("Ethereum");
-  const [caseId, setCaseId] = useState("CASE-2026-0148");
+  const [address, setAddress] = useState("");
+  const [chain, setChain] = useState<LiveChain>("Ethereum");
+  const [caseId, setCaseId] = useState(newCaseId());
   const [kind, setKind] = useState("Investment Fraud");
   const [priority, setPriority] = useState<"P1" | "P2" | "P3">("P1");
   const [fir, setFir] = useState("");
+  const [officer, setOfficer] = useState("Investigating Officer");
   const [notes, setNotes] = useState("");
   const [running, setRunning] = useState(false);
   const [stage, setStage] = useState(-1);
@@ -55,24 +63,16 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
   const navigate = useNavigate();
 
   const lookup = useServerFn(lookupWallet);
-  const stages = mode === "LIVE" ? LIVE_STAGES : ANALYSIS_STAGES;
-  const liveCapable = isLiveChain(chain);
-
-  // demo pipeline ticks on a timer; live pipeline advances with real work
-  useEffect(() => {
-    if (!running || mode !== "DEMO") return;
-    if (stage >= ANALYSIS_STAGES.length) return;
-    const t = setTimeout(() => setStage((s) => s + 1), 420);
-    return () => clearTimeout(t);
-  }, [running, stage, mode]);
-
-  const demoDone = mode === "DEMO" && stage >= ANALYSIS_STAGES.length;
+  const addrValid = address.trim() !== "" && isValidAddress(address.trim(), chain);
 
   const detect = () => {
     const d = detectChain(address);
-    if (d) setChain(d);
-    else if (address.startsWith("bc1") || /^[13]/.test(address)) setChain("Bitcoin");
-    else setChain("Solana");
+    if (d) {
+      setChain(d);
+      setError(null);
+    } else {
+      setError("Could not recognise that address format.");
+    }
   };
 
   const reset = () => {
@@ -82,20 +82,9 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
     setResult(null);
   };
 
-  const startDemo = () => {
-    setError(null);
-    setResult(null);
-    setRunning(true);
-    setStage(0);
-  };
-
-  const startLive = async () => {
+  const start = async () => {
     const addr = address.trim();
-    if (!liveCapable) {
-      setError(`${chain} live lookups are not available — no data provider is connected for it.`);
-      return;
-    }
-    if (!isValidAddress(addr, chain as LiveChain)) {
+    if (!isValidAddress(addr, chain)) {
       setError(`That does not look like a valid ${chain} address.`);
       return;
     }
@@ -106,7 +95,7 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
 
     const tick = setInterval(() => setStage((s) => (s < LIVE_STAGES.length - 2 ? s + 1 : s)), 900);
     try {
-      const res = await lookup({ data: { address: addr, chain: chain as LiveChain } });
+      const res = await lookup({ data: { address: addr, chain } });
       clearInterval(tick);
       if (isLookupError(res)) {
         setError(res.error);
@@ -116,12 +105,12 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
       }
       setStage(LIVE_STAGES.length - 1);
       const built = buildLiveCase(res, {
-        caseId: caseId.trim() || `LIVE-${Date.now()}`,
+        caseId: caseId.trim() || newCaseId(),
         name: `${kind} — ${addr.slice(0, 10)}…`,
         type: kind,
         priority,
         fir: fir.trim() || "—",
-        investigator: "Insp. R. Chandrasekhar",
+        investigator: officer.trim() || "Investigating Officer",
         ...(notes.trim() ? { note: notes.trim() } : {}),
       });
       addLiveCase(built);
@@ -142,18 +131,12 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
     }
   };
 
-  const openLive = () => {
+  const openResult = () => {
     if (!result) return;
     setOpen(false);
     reset();
+    setCaseId(newCaseId());
     navigate({ to: "/wallet", search: { address: result.address } });
-  };
-
-  const openDemo = () => {
-    setActiveCase(demoCase.id);
-    setOpen(false);
-    reset();
-    navigate({ to: "/wallet", search: { address: demoCase.primaryWallet } });
   };
 
   return (
@@ -175,38 +158,20 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
         <DialogHeader>
           <DialogTitle className="tracking-tight">Wallet Investigation</DialogTitle>
           <DialogDescription>
-            {mode === "LIVE"
-              ? "Live mode reads real on-chain data from Etherscan, TronGrid and mempool.space. Risk scores and typologies are TRACE-X estimates."
-              : "Demo mode replays the built-in simulated case — no chain queries are made."}
+            Reads real on-chain data from Etherscan V2, TronGrid, mempool.space and Solana RPC. Risk
+            scores, typologies and attribution confidence are TRACE-X computations over that data.
           </DialogDescription>
         </DialogHeader>
 
         {!running ? (
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="md:col-span-2 flex gap-1 rounded-sm border border-border bg-surface p-1">
-              {(["LIVE", "DEMO"] as const).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setMode(m)}
-                  className={cn(
-                    "flex-1 rounded-sm px-3 py-1.5 text-[0.6875rem] font-semibold tracking-wider transition-colors",
-                    mode === m
-                      ? "bg-primary/15 text-primary"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {m === "LIVE" ? "LIVE CHAIN DATA" : "SIMULATED DEMO"}
-                </button>
-              ))}
-            </div>
-
             <div className="md:col-span-2">
-              <label className="label-xs">Wallet address</label>
+              <label className="label-xs">Suspect wallet address</label>
               <div className="mt-1 flex gap-2">
                 <input
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder="0x… or T…"
+                  placeholder="0x… · T… · bc1… · Solana base58"
                   className="mono h-9 flex-1 rounded-sm border border-border bg-surface px-2 text-xs outline-none focus:border-primary/50"
                 />
                 <Button variant="outline" onClick={detect} className="h-9 gap-1.5 text-[0.6875rem]">
@@ -217,13 +182,12 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
             <Field label="Blockchain">
               <select
                 value={chain}
-                onChange={(e) => setChain(e.target.value as Chain)}
+                onChange={(e) => setChain(e.target.value as LiveChain)}
                 className="h-9 w-full rounded-sm border border-border bg-surface px-2 text-xs"
               >
-                {CHAINS.map((c) => (
+                {LIVE_CHAINS.map((c) => (
                   <option key={c} value={c}>
                     {c}
-                    {isLiveChain(c) ? " — live" : " — demo only"}
                   </option>
                 ))}
               </select>
@@ -272,11 +236,11 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
                 className="mono h-9 w-full rounded-sm border border-border bg-surface px-2 text-xs"
               />
             </Field>
-            <Field label="Investigator">
+            <Field label="Investigating officer">
               <input
-                readOnly
-                value="Insp. R. Chandrasekhar"
-                className="h-9 w-full rounded-sm border border-border bg-surface px-2 text-xs text-muted-foreground"
+                value={officer}
+                onChange={(e) => setOfficer(e.target.value)}
+                className="h-9 w-full rounded-sm border border-border bg-surface px-2 text-xs"
               />
             </Field>
             <div className="md:col-span-2">
@@ -289,14 +253,10 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
                 className="mt-1 w-full rounded-sm border border-border bg-surface p-2 text-xs outline-none focus:border-primary/50"
               />
             </div>
-            {mode === "LIVE" && !liveCapable ? (
+            {address.trim() && !addrValid ? (
               <div className="md:col-span-2 flex items-start gap-2 rounded-sm border border-high/40 bg-high/5 p-2.5 text-xs text-muted-foreground">
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-high" />
-                <span>
-                  {chain} has no connected data provider. Live tracing is available for Bitcoin,
-                  Ethereum, BNB Chain, Polygon and Tron; other networks fall back to simulated demo
-                  data.
-                </span>
+                <span>That address does not match the {chain} format. Use auto-detect or change the network.</span>
               </div>
             ) : null}
             {error ? (
@@ -306,26 +266,25 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
             ) : null}
             <div className="md:col-span-2 flex justify-end">
               <Button
-                onClick={mode === "LIVE" ? startLive : startDemo}
+                onClick={start}
+                disabled={!addrValid}
                 className="gap-2 text-[0.6875rem] font-semibold tracking-wider"
               >
-                {mode === "LIVE" ? "RUN LIVE CHAIN TRACE" : "START SIMULATED ANALYSIS"}
+                RUN LIVE CHAIN TRACE
               </Button>
             </div>
           </div>
         ) : (
           <div>
             <div className="mb-3 flex items-center justify-between">
-              <span className="label-xs">
-                {mode === "LIVE" ? "Live trace pipeline" : "Analysis pipeline"}
-              </span>
+              <span className="label-xs">Live trace pipeline</span>
               <span className="mono text-xs text-primary">
-                {Math.min(stage, stages.length)}/{stages.length}
+                {Math.min(stage, LIVE_STAGES.length)}/{LIVE_STAGES.length}
               </span>
             </div>
-            <Meter value={(Math.min(stage, stages.length) / stages.length) * 100} />
+            <Meter value={(Math.min(stage, LIVE_STAGES.length) / LIVE_STAGES.length) * 100} />
             <ul className="mt-4 max-h-72 space-y-1.5 overflow-y-auto">
-              {stages.map((s, i) => {
+              {LIVE_STAGES.map((s, i) => {
                 const complete = i < stage;
                 const current = i === stage;
                 return (
@@ -353,6 +312,12 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
               })}
             </ul>
 
+            {error ? (
+              <div className="mt-4 rounded-sm border border-critical/40 bg-critical/5 p-3 text-xs text-critical">
+                {error}
+              </div>
+            ) : null}
+
             {result ? (
               <div className="mt-4 rounded-sm border border-low/40 bg-low/5 p-3">
                 <div className="label-xs text-low">Live trace complete</div>
@@ -374,18 +339,7 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
                     ))}
                   </ul>
                 ) : null}
-                <Button onClick={openLive} className="mt-3 h-8 text-[0.6875rem] tracking-wider">
-                  OPEN WALLET INTELLIGENCE
-                </Button>
-              </div>
-            ) : demoDone ? (
-              <div className="mt-4 rounded-sm border border-low/40 bg-low/5 p-3">
-                <div className="label-xs text-low">Attribution complete</div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Nearest direct-deposit VASP: <span className="text-vasp">Binance</span> · confidence
-                  94.7% · 2 hops · direct deposit YES.
-                </p>
-                <Button onClick={openDemo} className="mt-3 h-8 text-[0.6875rem] tracking-wider">
+                <Button onClick={openResult} className="mt-3 h-8 text-[0.6875rem] tracking-wider">
                   OPEN WALLET INTELLIGENCE
                 </Button>
               </div>

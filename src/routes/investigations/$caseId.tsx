@@ -1,7 +1,14 @@
-import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { shortAddr } from "@/lib/intel/data";
-import { setActiveCase, caseByIdAny, useCases, useCaseTransactions } from "@/lib/intel/store";
+import {
+  addCaseNote,
+  setActiveCase,
+  setCaseStatus,
+  useCaseNotes,
+  useCases,
+  useCaseTransactions,
+} from "@/lib/intel/store";
 import {
   KeyValue,
   Meter,
@@ -40,7 +47,7 @@ function CaseWorkspace() {
   const cases = useCases();
   const c = cases.find((x) => x.id === caseId);
   const txs = useCaseTransactions(caseId).slice(0, 12);
-  const [notes, setNotes] = useState(() => caseByIdAny(caseId)?.notes ?? []);
+  const notes = useCaseNotes(caseId);
   const [draft, setDraft] = useState("");
   const navigate = useNavigate();
 
@@ -70,14 +77,22 @@ function CaseWorkspace() {
         description={c.summary}
         actions={
           <>
-            <span
+            <select
+              value={c.status}
+              onChange={(e) => setCaseStatus(c.id, e.target.value as typeof c.status)}
               className={cn(
-                "rounded-sm border px-2.5 py-1 text-[0.625rem] font-semibold tracking-wider",
+                "mono h-8 rounded-sm border px-2 text-[0.625rem] font-semibold tracking-wider",
                 statusTone(c.status),
               )}
             >
-              {c.status}
-            </span>
+              {["NEW", "ANALYZING", "ATTRIBUTED", "UNDER REVIEW", "REQUEST SENT", "FROZEN", "CLOSED"].map(
+                (s) => (
+                  <option key={s} value={s} className="bg-surface text-foreground">
+                    {s}
+                  </option>
+                ),
+              )}
+            </select>
             <Button
               variant="outline"
               className="h-8 text-[0.6875rem] tracking-wider"
@@ -331,7 +346,7 @@ function CaseWorkspace() {
                   <Mono className="text-muted-foreground">{n.sub}</Mono>
                   <Link
                     to="/entities"
-                    search={{ id: "binance" }}
+                    search={{ id: "" }}
                     className="mt-2 block text-[0.6875rem] tracking-wider text-primary hover:underline"
                   >
                     OPEN ENTITY INTELLIGENCE →
@@ -451,15 +466,7 @@ function CaseWorkspace() {
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!draft.trim()) return;
-                setNotes((l) => [
-                  ...l,
-                  {
-                    id: `local-${l.length}`,
-                    author: c.investigator,
-                    time: new Date().toISOString(),
-                    body: draft,
-                  },
-                ]);
+                addCaseNote(c.id, c.investigator, draft);
                 setDraft("");
                 toast.success("Note saved to case file");
               }}
