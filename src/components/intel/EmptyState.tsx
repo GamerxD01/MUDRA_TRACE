@@ -17,7 +17,7 @@ export function EmptyState({
 }) {
   return (
     <Panel>
-      <div className="flex flex-col items-center gap-3 py-10 text-center">
+      <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 py-10 text-center">
         <ScanSearch className="size-8 text-muted-foreground" />
         <div className="text-sm font-semibold">{title}</div>
         <p className="max-w-md text-xs leading-relaxed text-muted-foreground">{detail}</p>
