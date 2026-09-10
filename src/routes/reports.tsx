@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { FileDown, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
@@ -32,7 +32,6 @@ function Reports() {
   const cases = useCases();
   const [generated, setGenerated] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const graphWrap = useRef<HTMLDivElement>(null);
   const txs = useCaseTransactions(c?.id ?? null);
 
   if (!c) {
@@ -85,8 +84,7 @@ function Reports() {
               onClick={async () => {
                 setExporting(true);
                 try {
-                  const svg = graphWrap.current?.querySelector("svg") ?? null;
-                  const file = await generateReportPdf(c, txs, svg as SVGSVGElement | null);
+                  const file = await generateReportPdf(c, txs);
                   toast.success(`Saved ${file}`);
                 } catch {
                   toast.error("Could not build the PDF. Try again.");
@@ -162,7 +160,7 @@ function Reports() {
                 {c.graph.nodes.length} nodes and {c.graph.edges.length} directed value flows were
                 reconstructed from the normalized ledger.
               </p>
-              <div ref={graphWrap} className="mt-3 overflow-hidden rounded-sm border border-border">
+              <div className="mt-3 overflow-hidden rounded-sm border border-border">
                 <FlowGraph graph={c.graph} vaspName={c.vasp} height={340} />
               </div>
             </Section>

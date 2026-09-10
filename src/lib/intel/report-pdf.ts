@@ -99,46 +99,53 @@ function table(ctx: Ctx, rows: [string, string][], caseId: string) {
   ctx.y += 4;
 }
 
-/** Rasterises the on-page fund-flow SVG so it can be embedded in the PDF. */
-async function svgToPng(svg: SVGSVGElement): Promise<{ data: string; w: number; h: number } | null> {
-  try {
-    const clone = svg.cloneNode(true) as SVGSVGElement;
-    const box = svg.getBoundingClientRect();
-    const w = Math.max(600, Math.round(box.width || 900));
-    const h = Math.max(300, Math.round(box.height || 520));
-    clone.setAttribute("width", String(w));
-    clone.setAttribute("height", String(h));
-    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    const source = new XMLSerializer().serializeToString(clone);
-    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
-    const img = new Image();
-    img.width = w;
-    img.height = h;
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error("svg load failed"));
-      img.src = url;
-    });
-    const scale = 2;
-    const canvas = document.createElement("canvas");
-    canvas.width = w * scale;
-    canvas.height = h * scale;
-    const cx = canvas.getContext("2d");
-    if (!cx) return null;
-    cx.fillStyle = "#0d1117";
-    cx.fillRect(0, 0, canvas.width, canvas.height);
-    cx.scale(scale, scale);
-    cx.drawImage(img, 0, 0, w, h);
-    return { data: canvas.toDataURL("image/png"), w, h };
-  } catch {
-    return null;
+/** Draws a simple vector fund-flow diagram straight into the PDF. */
+function drawGraph(ctx: Ctx, c: Investigation) {
+  const { doc } = ctx;
+  const nodes = c.graph.nodes;
+  if (!nodes.length) return;
+  const boxW = ctx.w - M * 2;
+  const boxH = 210;
+  space(ctx, boxH + 12, c.id);
+  const x0 = M;
+  const y0 = ctx.y;
+  doc.setFillColor(248, 249, 251).setDrawColor(225).rect(x0, y0, boxW, boxH, "FD");
+
+  const xs = nodes.map((n) => n.x);
+  const ys = nodes.map((n) => n.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const pad = 34;
+  const px = (v: number) => x0 + pad + ((v - minX) / Math.max(1, maxX - minX)) * (boxW - pad * 2);
+  const py = (v: number) => y0 + pad + ((v - minY) / Math.max(1, maxY - minY)) * (boxH - pad * 2);
+
+  doc.setDrawColor(170);
+  for (const e of c.graph.edges) {
+    const a = nodes.find((n) => n.id === e.from);
+    const b = nodes.find((n) => n.id === e.to);
+    if (!a || !b) continue;
+    doc.line(px(a.x), py(a.y), px(b.x), py(b.y));
   }
+  for (const n of nodes) {
+    const x = px(n.x);
+    const y = py(n.y);
+    if (n.kind === "vasp") doc.setFillColor(126, 87, 194);
+    else if (n.kind === "suspect") doc.setFillColor(214, 69, 65);
+    else if (n.kind === "mixer") doc.setFillColor(230, 126, 34);
+    else doc.setFillColor(90, 130, 160);
+    doc.circle(x, y, 5, "F");
+    doc.setFont("helvetica", "normal").setFontSize(6.5).setTextColor(60);
+    doc.text(String(n.label).slice(0, 22), x, y - 8, { align: "center" });
+  }
+  doc.setTextColor(20);
+  ctx.y = y0 + boxH + 12;
 }
 
 export async function generateReportPdf(
   c: Investigation,
   txs: Transaction[],
-  graphSvg?: SVGSVGElement | null,
 ): Promise<string> {
   const doc = new jsPDF({ unit: "pt", format: "a4", compress: true });
   const ctx: Ctx = {
@@ -196,7 +203,7 @@ export async function generateReportPdf(
     c.id,
   );
   if (txs.length) {
-    const preview = txs.slice(0, 12);
+    const preview = [...txs].sort((a, b) => b.usd - a.usd).slice(0, 12);
     heading(ctx, "3.1 Highest-value movements", c.id);
     table(
       ctx,
@@ -224,16 +231,7 @@ export async function generateReportPdf(
     c.id,
   );
 
-  if (graphSvg) {
-    const png = await svgToPng(graphSvg);
-    if (png) {
-      const drawW = ctx.w - M * 2;
-      const drawH = (png.h / png.w) * drawW;
-      space(ctx, drawH + 10, c.id);
-      doc.addImage(png.data, "PNG", M, ctx.y, drawW, drawH);
-      ctx.y += drawH + 12;
-    }
-  }
+  drawGraph(ctx, c);
 
   heading(ctx, "5. Entity identification", c.id);
   const entities = Array.from(new Set(txs.map((t) => t.entity))).filter(Boolean);
