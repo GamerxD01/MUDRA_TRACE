@@ -318,7 +318,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   const riskProfile = scoreRisk(p, cps, typologies);
 
   /* ---- transactions ---- */
-  const transactions: Transaction[] = p.transfers.slice(0, 250).map((t, i) => {
+  const transactions: Transaction[] = p.transfers.map((t, i) => {
     const outbound = t.from.toLowerCase() === me;
     const other = outbound ? t.to : t.from;
     const known = lookupKnown(other);

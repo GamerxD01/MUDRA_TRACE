@@ -44,7 +44,19 @@ const COINBASE_PAIR: Record<string, string> = {
   SOL: "SOL-USD",
 };
 
-const MAX_ROWS = 400;
+
+/**
+ * Deep-fetch ceilings for a primary wallet. High-volume exchange/mixer wallets
+ * routinely hold tens of thousands of transfers; we page the providers up to
+ * these limits and flag the result as truncated beyond them.
+ */
+const EVM_PAGE = 1000;
+const EVM_MAX = 5000;
+const TRON_PAGE = 200;
+const TRON_MAX = 1000;
+const BTC_PAGE = 25; // mempool.space returns 25 per page
+const BTC_MAX = 250;
+const SOL_MAX = 200;
 
 export class ProviderError extends Error {}
 
@@ -196,22 +208,40 @@ function mapEvm(rows: unknown[], kind: LiveTransfer["kind"], nativeAsset: string
     .filter((t) => t.hash !== "" && t.to !== "");
 }
 
+/** Pages an Etherscan account feed until the cap or the end of the history. */
+async function etherscanAll(
+  chainId: number,
+  apiKey: string,
+  action: string,
+  address: string,
+  max: number,
+): Promise<unknown[]> {
+  const out: unknown[] = [];
+  for (let page = 1; out.length < max; page++) {
+    const rows = await etherscan(chainId, apiKey, {
+      module: "account",
+      action,
+      address,
+      page: String(page),
+      offset: String(EVM_PAGE),
+      sort: "desc",
+    });
+    out.push(...rows);
+    if (rows.length < EVM_PAGE) break;
+  }
+  return out.slice(0, max);
+}
+
 async function fetchEvm(chain: EvmChain, address: string): Promise<LiveWalletPayload> {
   const apiKey = process.env["ETHERSCAN_API_KEY"];
   if (!apiKey) throw new ProviderError("ETHERSCAN_API_KEY is not configured");
   const chainId = EVM_CHAIN_ID[chain];
   const asset = NATIVE_ASSET[chain];
-  const page = { page: "1", offset: String(MAX_ROWS), sort: "desc" };
-
   const [balance, normal, internal, token, price] = await Promise.all([
     etherscanBalance(chainId, apiKey, address),
-    etherscan(chainId, apiKey, { module: "account", action: "txlist", address, ...page }),
-    etherscan(chainId, apiKey, { module: "account", action: "txlistinternal", address, ...page }).catch(
-      () => [],
-    ),
-    etherscan(chainId, apiKey, { module: "account", action: "tokentx", address, ...page }).catch(
-      () => [],
-    ),
+    etherscanAll(chainId, apiKey, "txlist", address, EVM_MAX),
+    etherscanAll(chainId, apiKey, "txlistinternal", address, EVM_MAX).catch(() => []),
+    etherscanAll(chainId, apiKey, "tokentx", address, EVM_MAX).catch(() => []),
     spotPrice(asset),
   ]);
 
@@ -230,7 +260,7 @@ async function fetchEvm(chain: EvmChain, address: string): Promise<LiveWalletPay
     balance,
     nativePriceUsd: price,
     transfers,
-    truncated: normal.length >= MAX_ROWS || token.length >= MAX_ROWS,
+    truncated: normal.length >= EVM_MAX || token.length >= EVM_MAX || internal.length >= EVM_MAX,
     fetchedAt: new Date().toISOString(),
     explorer: `${EXPLORER[chain]}/address/${address}`,
   };
@@ -277,19 +307,38 @@ function tronBase58(hex?: string): string {
   return hex ?? "";
 }
 
+/** Pages a TronGrid account feed using the fingerprint cursor. */
+async function trongridAll<T>(base: string, max: number): Promise<T[]> {
+  const out: T[] = [];
+  let fingerprint: string | undefined;
+  while (out.length < max) {
+    const url = `${base}&limit=${TRON_PAGE}${fingerprint ? `&fingerprint=${fingerprint}` : ""}`;
+    const json = await trongrid(url);
+    const rows = (json["data"] as T[] | undefined) ?? [];
+    out.push(...rows);
+    const meta = json["meta"] as { fingerprint?: string } | undefined;
+    if (rows.length < TRON_PAGE || !meta?.fingerprint) break;
+    fingerprint = meta.fingerprint;
+  }
+  return out.slice(0, max);
+}
+
 async function fetchTron(address: string): Promise<LiveWalletPayload> {
-  const [account, native, trc20, price] = await Promise.all([
+  const [account, nativeRows, trcRows, price] = await Promise.all([
     trongrid(`/v1/accounts/${address}`),
-    trongrid(`/v1/accounts/${address}/transactions?limit=200&order_by=block_timestamp,desc`),
-    trongrid(`/v1/accounts/${address}/transactions/trc20?limit=200&order_by=block_timestamp,desc`),
+    trongridAll<TronNativeTx>(
+      `/v1/accounts/${address}/transactions?order_by=block_timestamp,desc`,
+      TRON_MAX,
+    ),
+    trongridAll<TronTrc20Tx>(
+      `/v1/accounts/${address}/transactions/trc20?order_by=block_timestamp,desc`,
+      TRON_MAX,
+    ),
     spotPrice("TRX"),
   ]);
 
   const accData = (account["data"] as { balance?: number }[] | undefined)?.[0];
   const balance = (accData?.balance ?? 0) / 1e6;
-
-  const nativeRows = (native["data"] as TronNativeTx[] | undefined) ?? [];
-  const trcRows = (trc20["data"] as TronTrc20Tx[] | undefined) ?? [];
 
   const transfers: LiveTransfer[] = [];
 
@@ -330,7 +379,7 @@ async function fetchTron(address: string): Promise<LiveWalletPayload> {
     balance,
     nativePriceUsd: price,
     transfers: transfers.filter((t) => t.hash !== "" && t.value > 0).sort((a, b) => b.ts - a.ts),
-    truncated: nativeRows.length >= 200 || trcRows.length >= 200,
+    truncated: nativeRows.length >= TRON_MAX || trcRows.length >= TRON_MAX,
     fetchedAt: new Date().toISOString(),
     explorer: `${EXPLORER.Tron}/address/${address}`,
   };
@@ -359,7 +408,6 @@ interface BtcAddress {
 }
 
 const BTC_API = "https://mempool.space/api";
-const BTC_MAX_TX = 50; // one page of the public API
 
 async function btc<T>(path: string): Promise<T> {
   const res = await fetch(`${BTC_API}${path}`, {
@@ -376,11 +424,21 @@ async function btc<T>(path: string): Promise<T> {
 const sats = (v: number) => v / 1e8;
 
 async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
-  const [info, txs, price] = await Promise.all([
+  const [info, price] = await Promise.all([
     btc<BtcAddress>(`/address/${address}`),
-    btc<BtcTx[]>(`/address/${address}/txs`),
     spotPrice("BTC"),
   ]);
+
+  // Page the confirmed-transaction chain with the last-seen txid cursor.
+  const txs: BtcTx[] = [];
+  let cursor = "";
+  while (txs.length < BTC_MAX) {
+    const page = await btc<BtcTx[]>(`/address/${address}/txs/chain${cursor ? `/${cursor}` : ""}`);
+    txs.push(...page);
+    const last = page[page.length - 1]?.txid;
+    if (page.length < BTC_PAGE || !last) break;
+    cursor = last;
+  }
 
   const stats = info.chain_stats ?? {};
   const mem = info.mempool_stats ?? {};
@@ -460,7 +518,7 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
     balance,
     nativePriceUsd: price,
     transfers: transfers.filter((t) => t.value > 0).sort((a, b) => b.ts - a.ts),
-    truncated: (stats.tx_count ?? 0) > txs.length || txs.length >= BTC_MAX_TX,
+    truncated: (stats.tx_count ?? 0) > txs.length || txs.length >= BTC_MAX,
     fetchedAt: new Date().toISOString(),
     explorer: `${EXPLORER.Bitcoin}/address/${address}`,
   };
@@ -471,7 +529,7 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
 /* ------------------------------------------------------------------ */
 
 const solEndpoint = () => process.env["SOLANA_RPC_URL"] || "https://api.mainnet-beta.solana.com";
-const SOL_MAX_TX = 40;
+const SOL_PAGE = 100;
 
 interface RpcResponse<T> {
   result?: T;
@@ -532,13 +590,23 @@ function solKeys(tx: SolTx): string[] {
 }
 
 async function fetchSolana(address: string): Promise<LiveWalletPayload> {
-  const [balanceRes, sigs, price] = await Promise.all([
+  const [balanceRes, price] = await Promise.all([
     solRpc<{ value?: number }>("getBalance", [address]),
-    solRpc<{ signature?: string }[]>("getSignaturesForAddress", [address, { limit: SOL_MAX_TX }]),
     spotPrice("SOL"),
   ]);
 
-  const signatures = (sigs ?? []).map((s) => s.signature).filter((s): s is string => !!s);
+  // Page signatures with the `before` cursor up to the ceiling.
+  const signatures: string[] = [];
+  let before: string | undefined;
+  while (signatures.length < SOL_MAX) {
+    const params: Record<string, unknown> = { limit: SOL_PAGE };
+    if (before) params["before"] = before;
+    const sigs = await solRpc<{ signature?: string }[]>("getSignaturesForAddress", [address, params]);
+    const page = (sigs ?? []).map((s) => s.signature).filter((s): s is string => !!s);
+    signatures.push(...page);
+    if (page.length < SOL_PAGE) break;
+    before = page[page.length - 1];
+  }
   const txs: SolTx[] = [];
   for (let i = 0; i < signatures.length; i += 10) {
     const chunk = signatures.slice(i, i + 10);
@@ -624,7 +692,7 @@ async function fetchSolana(address: string): Promise<LiveWalletPayload> {
     balance: (balanceRes?.value ?? 0) / 1e9,
     nativePriceUsd: price,
     transfers: transfers.filter((t) => t.hash !== "" && t.value > 0).sort((a, b) => b.ts - a.ts),
-    truncated: signatures.length >= SOL_MAX_TX,
+    truncated: signatures.length >= SOL_MAX,
     fetchedAt: new Date().toISOString(),
     explorer: `${EXPLORER.Solana}/account/${address}`,
   };

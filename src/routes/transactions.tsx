@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { ArrowUpDown, Download } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowUpDown, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
-import { setActiveCase, useActiveCase, useCaseTransactions, useCases } from "@/lib/intel/store";
+import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
+import { caseStats, fetchAllTransactions, queryTransactions, type CaseStats } from "@/lib/intel/db";
 import { EmptyState } from "@/components/intel/EmptyState";
 import { txUrl } from "@/lib/intel/explorer";
 import { Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
@@ -33,52 +34,93 @@ export const Route = createFileRoute("/transactions")({
   component: Explorer,
 });
 
-const PAGE = 15;
+const PAGE = 50;
 
 function Explorer() {
   const activeCase = useActiveCase();
   const cases = useCases();
   const [q, setQ] = useState("");
   const [dir, setDir] = useState<"ALL" | "IN" | "OUT">("ALL");
-  const [sortKey, setSortKey] = useState<"timestamp" | "usd" | "risk">("timestamp");
+  const [minUsd, setMinUsd] = useState(0);
+  const [sortKey, setSortKey] = useState<"ts" | "usd" | "risk">("ts");
   const [asc, setAsc] = useState(false);
   const [page, setPage] = useState(0);
   const [detail, setDetail] = useState<Transaction | null>(null);
-  const caseTx = useCaseTransactions(activeCase?.id ?? null);
 
-  const rows = useMemo(() => {
-    const base = caseTx.filter(
-      (t) =>
-        (dir === "ALL" || t.direction === dir) &&
-        `${t.hash} ${t.counterparty} ${t.counterpartyLabel} ${t.entity} ${t.vasp ?? ""}`
-          .toLowerCase()
-          .includes(q.toLowerCase()),
-    );
-    const sorted = [...base].sort((a, b) => {
-      const x = sortKey === "timestamp" ? a.timestamp.localeCompare(b.timestamp) : a[sortKey] - b[sortKey];
-      return asc ? x : -x;
-    });
-    return sorted;
-  }, [caseTx, q, dir, sortKey, asc]);
+  const [rows, setRows] = useState<Transaction[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [stats, setStats] = useState<CaseStats | null>(null);
 
-  const pageRows = rows.slice(page * PAGE, page * PAGE + PAGE);
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const caseId = activeCase?.id ?? null;
 
-  const exportCsv = () => {
-    const head = "timestamp,hash,direction,counterparty,amount,asset,usd,block,risk,entity,vasp";
-    const body = rows
-      .map((t) =>
-        [t.timestamp, t.hash, t.direction, t.counterparty, t.amount, t.asset, t.usd, t.block, t.risk, t.entity, t.vasp ?? ""].join(","),
-      )
-      .join("\n");
-    const blob = new Blob([`${head}\n${body}`], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${activeCase?.id ?? "trace"}-transactions.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${rows.length} transactions`);
+  /* Query the database directly — filtering, sorting and paging all run
+     server-side against indexes, so a million-row case stays responsive. */
+  useEffect(() => {
+    if (!caseId) return;
+    let cancelled = false;
+    setLoading(true);
+    const t = setTimeout(() => {
+      void queryTransactions({
+        caseId,
+        search: q,
+        direction: dir,
+        minUsd,
+        sortKey,
+        ascending: asc,
+        page,
+        size: PAGE,
+      })
+        .then((res) => {
+          if (cancelled) return;
+          setRows(res.rows);
+          setTotal(res.total);
+        })
+        .catch(() => {
+          if (!cancelled) toast.error("Could not read the case ledger");
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [caseId, q, dir, minUsd, sortKey, asc, page]);
+
+  useEffect(() => {
+    if (!caseId) return;
+    void caseStats(caseId).then(setStats);
+  }, [caseId]);
+
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+
+  const exportCsv = async () => {
+    if (!caseId) return;
+    setExporting(true);
+    try {
+      const all = await fetchAllTransactions(caseId);
+      const head = "timestamp,hash,direction,counterparty,amount,asset,usd,block,risk,entity,vasp";
+      const body = all
+        .map((t) =>
+          [t.timestamp, t.hash, t.direction, t.counterparty, t.amount, t.asset, t.usd, t.block, t.risk, t.entity, t.vasp ?? ""].join(","),
+        )
+        .join("\n");
+      const blob = new Blob([`${head}\n${body}`], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${caseId}-transactions.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success(`Exported ${all.length.toLocaleString()} transactions`);
+    } catch {
+      toast.error("Export failed");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const sortBtn = (key: typeof sortKey, label: string) => (
@@ -86,6 +128,7 @@ function Explorer() {
       onClick={() => {
         setSortKey(key);
         setAsc(key === sortKey ? !asc : false);
+        setPage(0);
       }}
       className="label-xs flex items-center gap-1 hover:text-foreground"
     >
@@ -111,16 +154,34 @@ function Explorer() {
       <PageHeader
         eyebrow={`${activeCase.id} · ${activeCase.chain}`}
         title="Transaction Explorer"
-        description="Live transfers retrieved from the chain for the selected case. Click any row for full detail and an explorer link."
+        description="Live transfers retrieved from the chain and indexed in the shared case database. Search, sort and paging run on the database, so full-volume ledgers stay fast."
         actions={
           <button
-            onClick={exportCsv}
-            className="flex h-8 items-center gap-2 rounded-sm border border-primary/40 bg-primary/10 px-3 text-[0.6875rem] font-semibold tracking-wider text-primary"
+            onClick={() => void exportCsv()}
+            disabled={exporting}
+            className="flex h-8 items-center gap-2 rounded-sm border border-primary/40 bg-primary/10 px-3 text-[0.6875rem] font-semibold tracking-wider text-primary disabled:opacity-60"
           >
-            <Download className="size-3.5" /> EXPORT CSV
+            {exporting ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+            {exporting ? "EXPORTING…" : "EXPORT FULL CSV"}
           </button>
         }
       />
+
+      {stats ? (
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          {[
+            ["Indexed transfers", stats.transactions.toLocaleString()],
+            ["Traced value", usd(stats.total_usd)],
+            ["Distinct counterparties", stats.counterparties.toLocaleString()],
+            ["High-risk transfers", stats.high_risk_transactions.toLocaleString()],
+          ].map(([k, v]) => (
+            <div key={k} className="rounded-sm border border-border bg-surface px-3 py-2">
+              <div className="label-xs">{k}</div>
+              <Mono className="text-sm">{v}</Mono>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
         <select
@@ -149,7 +210,10 @@ function Explorer() {
         {(["ALL", "IN", "OUT"] as const).map((d) => (
           <button
             key={d}
-            onClick={() => setDir(d)}
+            onClick={() => {
+              setDir(d);
+              setPage(0);
+            }}
             className={cn(
               "h-8 rounded-sm border px-2.5 text-[0.625rem] font-semibold tracking-wider",
               dir === d
@@ -160,8 +224,23 @@ function Explorer() {
             {d}
           </button>
         ))}
-        <span className="mono ml-auto text-xs text-muted-foreground">
-          {rows.length} transactions indexed
+        <select
+          value={minUsd}
+          onChange={(e) => {
+            setMinUsd(Number(e.target.value));
+            setPage(0);
+          }}
+          className="h-8 rounded-sm border border-border bg-surface px-2 text-[0.6875rem] tracking-wider text-muted-foreground"
+        >
+          <option value={0}>ANY VALUE</option>
+          <option value={1000}>≥ $1K</option>
+          <option value={10000}>≥ $10K</option>
+          <option value={100000}>≥ $100K</option>
+          <option value={1000000}>≥ $1M</option>
+        </select>
+        <span className="mono ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+          {loading ? <Loader2 className="size-3 animate-spin" /> : null}
+          {total.toLocaleString()} transactions match
         </span>
       </div>
 
@@ -170,7 +249,7 @@ function Explorer() {
           <table className="w-full min-w-[1100px] text-sm">
             <thead>
               <tr className="border-b border-border text-left">
-                <th className="px-4 py-2.5">{sortBtn("timestamp", "Timestamp")}</th>
+                <th className="px-4 py-2.5">{sortBtn("ts", "Timestamp")}</th>
                 <th className="label-xs px-4 py-2.5">Hash</th>
                 <th className="label-xs px-4 py-2.5">Dir</th>
                 <th className="label-xs px-4 py-2.5">Counterparty</th>
@@ -183,9 +262,9 @@ function Explorer() {
               </tr>
             </thead>
             <tbody>
-              {pageRows.map((t) => (
+              {rows.map((t) => (
                 <tr
-                  key={t.id}
+                  key={`${t.hash}-${t.id}`}
                   onClick={() => setDetail(t)}
                   className="cursor-pointer border-b border-border/50 last:border-0 hover:bg-surface/70"
                 >
@@ -222,23 +301,32 @@ function Explorer() {
                   <td className="px-4 py-2 text-xs text-vasp">{t.vasp ?? "—"}</td>
                 </tr>
               ))}
+              {!rows.length && !loading ? (
+                <tr>
+                  <td colSpan={10} className="px-4 py-8 text-center text-xs text-muted-foreground">
+                    No transactions match these filters.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>
         <div className="flex items-center justify-between border-t border-border px-4 py-2.5">
           <span className="text-xs text-muted-foreground">
-            Page {page + 1} of {pages}
+            Page {page + 1} of {pages.toLocaleString()}
           </span>
           <div className="flex gap-1.5">
             <button
               onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="rounded-sm border border-border bg-surface px-2.5 py-1 text-[0.625rem] font-semibold tracking-wider text-muted-foreground"
+              disabled={page === 0}
+              className="rounded-sm border border-border bg-surface px-2.5 py-1 text-[0.625rem] font-semibold tracking-wider text-muted-foreground disabled:opacity-50"
             >
               PREV
             </button>
             <button
               onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}
-              className="rounded-sm border border-border bg-surface px-2.5 py-1 text-[0.625rem] font-semibold tracking-wider text-muted-foreground"
+              disabled={page >= pages - 1}
+              className="rounded-sm border border-border bg-surface px-2.5 py-1 text-[0.625rem] font-semibold tracking-wider text-muted-foreground disabled:opacity-50"
             >
               NEXT
             </button>

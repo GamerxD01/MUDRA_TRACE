@@ -4,6 +4,7 @@ import { FileDown, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
 import { setActiveCase, useActiveCase, useCaseTransactions, useCases } from "@/lib/intel/store";
+import { fetchAllTransactions } from "@/lib/intel/db";
 import { Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/intel/EmptyState";
@@ -84,7 +85,8 @@ function Reports() {
               onClick={async () => {
                 setExporting(true);
                 try {
-                  const file = await generateReportPdf(c, txs);
+                  const full = await fetchAllTransactions(c.id).catch(() => txs);
+                  const file = await generateReportPdf(c, full.length ? full : txs);
                   toast.success(`Saved ${file}`);
                 } catch {
                   toast.error("Could not build the PDF. Try again.");

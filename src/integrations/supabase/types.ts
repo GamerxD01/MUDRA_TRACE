@@ -206,7 +206,21 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      case_stats: { Args: { p_case_id: string }; Returns: Json }
+      top_counterparties: {
+        Args: { p_case_id: string; p_limit?: number }
+        Returns: {
+          counterparty: string
+          entity: string
+          label: string
+          last_seen: string
+          top_risk: number
+          total_usd: number
+          transfers: number
+          vasp: string
+        }[]
+      }
+      workspace_stats: { Args: never; Returns: Json }
     }
     Enums: {
       [_ in never]: never
