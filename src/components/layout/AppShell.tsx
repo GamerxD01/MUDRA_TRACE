@@ -19,7 +19,15 @@ import {
   Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { hydrateLiveCases, refreshCases, useActiveCase, useAlerts, useCases, useSync } from "@/lib/intel/store";
+import {
+  hydrateLiveCases,
+  sweepTracked,
+  useActiveCase,
+  useAlerts,
+  useCases,
+  useTracked,
+  useTracking,
+} from "@/lib/intel/store";
 import { CommandPalette } from "@/components/intel/CommandPalette";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
 
@@ -64,7 +72,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const alerts = useAlerts();
   const cases = useCases();
-  const sync = useSync();
+  const trackedWallets = useTracked();
+  const tracking = useTracking();
   const openAlerts = alerts.filter((a) => !a.ack).length;
 
   return (
