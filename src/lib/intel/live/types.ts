@@ -65,11 +65,13 @@ export function detectChain(address: string): LiveChain | null {
   const a = address.trim();
   if (/^0x[a-fA-F0-9]{40}$/.test(a)) return "Ethereum";
   if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a)) return "Tron";
+  if (BTC_ADDRESS.test(a)) return "Bitcoin";
   return null;
 }
 
 export function isValidAddress(address: string, chain: LiveChain): boolean {
   const a = address.trim();
   if (chain === "Tron") return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a);
+  if (chain === "Bitcoin") return BTC_ADDRESS.test(a);
   return /^0x[a-fA-F0-9]{40}$/.test(a);
 }
