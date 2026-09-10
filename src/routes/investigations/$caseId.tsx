@@ -106,6 +106,18 @@ function CaseWorkspace() {
             >
               VASP REQUEST
             </Button>
+            <Button
+              variant="outline"
+              className="h-8 border-high/40 text-[0.6875rem] tracking-wider text-high hover:bg-high/10"
+              onClick={() => {
+                if (!window.confirm(`Delete ${c.id}? This removes the case and its ledger.`)) return;
+                removeLiveCase(c.id);
+                toast.success(`${c.id} deleted`);
+                navigate({ to: "/investigations" });
+              }}
+            >
+              DELETE CASE
+            </Button>
           </>
         }
       />
