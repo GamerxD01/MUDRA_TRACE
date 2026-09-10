@@ -81,11 +81,7 @@ async function etherscan(
     apikey: apiKey,
     ...params,
   });
-  const res = await fetch(`https://api.etherscan.io/v2/api?${qs.toString()}`, {
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!res.ok) throw new ProviderError(`Etherscan responded ${res.status}`);
-  const json = (await res.json()) as EtherscanEnvelope;
+  const json = await esRequest(qs);
   const msg = (json.message ?? "").toLowerCase();
   if (json.status === "0") {
     // "No transactions found" is a valid empty result, not a failure.
@@ -94,6 +90,36 @@ async function etherscan(
     throw new ProviderError(detail || "Etherscan request rejected");
   }
   return Array.isArray(json.result) ? json.result : [];
+}
+
+/** Free Etherscan keys allow ~5 calls/sec; serialise with a small gap and retry once. */
+let queue: Promise<unknown> = Promise.resolve();
+function throttle<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(async () => {
+    const out = await fn();
+    await new Promise((r) => setTimeout(r, 230));
+    return out;
+  });
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+async function esRequest(qs: URLSearchParams): Promise<EtherscanEnvelope> {
+  const call = async () => {
+    const res = await fetch(`https://api.etherscan.io/v2/api?${qs.toString()}`, {
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) throw new ProviderError(`Etherscan responded ${res.status}`);
+    return (await res.json()) as EtherscanEnvelope;
+  };
+  let json = await throttle(call);
+  const rate = (v: EtherscanEnvelope) =>
+    typeof v.result === "string" && v.result.toLowerCase().includes("rate limit");
+  if (rate(json)) {
+    await new Promise((r) => setTimeout(r, 1200));
+    json = await throttle(call);
+  }
+  return json;
 }
 
 async function etherscanBalance(chainId: number, apiKey: string, address: string): Promise<number> {
