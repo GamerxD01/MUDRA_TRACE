@@ -44,7 +44,6 @@ const COINBASE_PAIR: Record<string, string> = {
   SOL: "SOL-USD",
 };
 
-const MAX_ROWS = 400;
 
 /**
  * Deep-fetch ceilings for a primary wallet. High-volume exchange/mixer wallets
