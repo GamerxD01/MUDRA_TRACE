@@ -8,6 +8,7 @@ import {
   FileText,
   Gauge,
   LayoutGrid,
+  ListPlus,
   Network,
   Plug,
   Search,
@@ -30,6 +31,7 @@ const NAV = [
       { to: "/investigations", label: "Investigations", icon: Boxes },
       { to: "/wallet", label: "Wallet Intelligence", icon: Wallet },
       { to: "/transactions", label: "Transaction Explorer", icon: Table2 },
+      { to: "/bulk", label: "Bulk Wallet Intake", icon: ListPlus },
     ],
   },
   {
