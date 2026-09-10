@@ -62,6 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const alerts = useAlerts();
   const cases = useCases();
+  const sync = useSync();
   const openAlerts = alerts.filter((a) => !a.ack).length;
 
   return (
