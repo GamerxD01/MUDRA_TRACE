@@ -2,6 +2,20 @@ import { useSyncExternalStore } from "react";
 import type { Alert, Investigation, Transaction, VaspRequest, Wallet } from "./types";
 import type { BuiltLiveCase } from "./live/build";
 import {
+  deleteCase as dbDeleteCase,
+  insertNote,
+  loadAcks,
+  loadCases,
+  loadNotes,
+  loadRequests,
+  removeRequest,
+  saveAcks,
+  saveCase,
+  saveRequest,
+  setRequestStatus,
+  updateCaseStatus,
+} from "./db";
+import {
   allTransactions,
   deriveAlerts,
   deriveAttributions,
@@ -10,16 +24,14 @@ import {
   deriveStats,
 } from "./derive";
 
-const CASE_KEY = "tracex.live.cases.v2";
-const ACK_KEY = "tracex.alert.acks.v1";
-const REQ_KEY = "tracex.requests.v1";
-const NOTE_KEY = "tracex.notes.v1";
 
 let liveCases: BuiltLiveCase[] = [];
 let acks: string[] = [];
 let requests: VaspRequest[] = [];
 let extraNotes: Record<string, { id: string; author: string; time: string; body: string }[]> = {};
 let activeCaseId: string | null = null;
+let syncState: "idle" | "loading" | "ready" | "error" = "idle";
+let syncError: string | null = null;
 let version = 0;
 const listeners = new Set<() => void>();
 
@@ -28,54 +40,84 @@ function emit() {
   listeners.forEach((l) => l());
 }
 
-function save(key: string, value: unknown) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage unavailable — state stays in memory for this session */
-  }
-}
-
-function load<T>(key: string, fallback: T): T {
-  if (typeof window === "undefined") return fallback;
-  try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
 let hydrated = false;
+
+/** Loads the shared unit caseload from the central database. */
 export function hydrateLiveCases() {
   if (hydrated || typeof window === "undefined") return;
   hydrated = true;
-  liveCases = load<BuiltLiveCase[]>(CASE_KEY, []);
-  acks = load<string[]>(ACK_KEY, []);
-  requests = load<VaspRequest[]>(REQ_KEY, []);
-  extraNotes = load<typeof extraNotes>(NOTE_KEY, {});
-  activeCaseId = liveCases[0]?.investigation.id ?? null;
+  syncState = "loading";
+  emit();
+  void (async () => {
+    try {
+      const [cases, notes, reqs, ackIds] = await Promise.all([
+        loadCases(),
+        loadNotes(),
+        loadRequests(),
+        loadAcks(),
+      ]);
+      liveCases = cases;
+      extraNotes = notes;
+      requests = reqs;
+      acks = ackIds;
+      activeCaseId = liveCases[0]?.investigation.id ?? null;
+      syncState = "ready";
+      syncError = null;
+    } catch (e) {
+      syncState = "error";
+      syncError = e instanceof Error ? e.message : "Could not reach the case database";
+    }
+    emit();
+  })();
+}
+
+/** Re-reads the shared caseload so other officers' cases appear. */
+export async function refreshCases() {
+  syncState = "loading";
+  emit();
+  try {
+    const [cases, notes, reqs, ackIds] = await Promise.all([
+      loadCases(),
+      loadNotes(),
+      loadRequests(),
+      loadAcks(),
+    ]);
+    liveCases = cases;
+    extraNotes = notes;
+    requests = reqs;
+    acks = ackIds;
+    if (!liveCases.some((c) => c.investigation.id === activeCaseId)) {
+      activeCaseId = liveCases[0]?.investigation.id ?? null;
+    }
+    syncState = "ready";
+    syncError = null;
+  } catch (e) {
+    syncState = "error";
+    syncError = e instanceof Error ? e.message : "Could not reach the case database";
+  }
   emit();
 }
 
 /* ---------------- mutations ---------------- */
 
-export function addLiveCase(built: BuiltLiveCase) {
-  liveCases = [built, ...liveCases.filter((c) => c.investigation.id !== built.investigation.id)].slice(
-    0,
-    12,
-  );
+export async function addLiveCase(built: BuiltLiveCase) {
+  liveCases = [built, ...liveCases.filter((c) => c.investigation.id !== built.investigation.id)];
   activeCaseId = built.investigation.id;
-  save(CASE_KEY, liveCases);
+  emit();
+  try {
+    await saveCase(built);
+    syncError = null;
+  } catch (e) {
+    syncError = e instanceof Error ? e.message : "Case could not be saved to the shared database";
+  }
   emit();
 }
 
 export function removeLiveCase(id: string) {
   liveCases = liveCases.filter((c) => c.investigation.id !== id);
   if (activeCaseId === id) activeCaseId = liveCases[0]?.investigation.id ?? null;
-  save(CASE_KEY, liveCases);
   emit();
+  void dbDeleteCase(id).catch(() => undefined);
 }
 
 export function setActiveCase(id: string) {
@@ -90,28 +132,33 @@ export function setCaseStatus(id: string, status: Investigation["status"]) {
       ? { ...c, investigation: { ...c.investigation, status, updated: new Date().toISOString() } }
       : c,
   );
-  save(CASE_KEY, liveCases);
   emit();
+  const updated = liveCases.find((c) => c.investigation.id === id);
+  if (updated) {
+    const { transactions: _tx, ...payload } = updated;
+    void updateCaseStatus(id, status, payload).catch(() => undefined);
+  }
 }
 
 export function addCaseNote(id: string, author: string, body: string) {
   const note = { id: `N-${Date.now()}`, author, time: new Date().toISOString(), body };
   extraNotes = { ...extraNotes, [id]: [...(extraNotes[id] ?? []), note] };
-  save(NOTE_KEY, extraNotes);
   emit();
+  void insertNote(id, author, body).catch(() => undefined);
 }
 
 export function ackAlert(id: string) {
   if (acks.includes(id)) return;
   acks = [...acks, id];
-  save(ACK_KEY, acks);
   emit();
+  void saveAcks([id]).catch(() => undefined);
 }
 
 export function ackAllAlerts() {
-  acks = [...new Set([...acks, ...deriveAlerts(liveCases).map((a) => a.id)])];
-  save(ACK_KEY, acks);
+  const all = deriveAlerts(liveCases).map((a) => a.id);
+  acks = [...new Set([...acks, ...all])];
   emit();
+  void saveAcks(all).catch(() => undefined);
 }
 
 export function createRequest(input: Omit<VaspRequest, "id" | "created">): VaspRequest {
@@ -121,21 +168,21 @@ export function createRequest(input: Omit<VaspRequest, "id" | "created">): VaspR
     created: new Date().toISOString(),
   };
   requests = [req, ...requests];
-  save(REQ_KEY, requests);
   emit();
+  void saveRequest(req).catch(() => undefined);
   return req;
 }
 
 export function updateRequestStatus(id: string, status: VaspRequest["status"]) {
   requests = requests.map((r) => (r.id === id ? { ...r, status } : r));
-  save(REQ_KEY, requests);
   emit();
+  void setRequestStatus(id, status).catch(() => undefined);
 }
 
 export function deleteRequest(id: string) {
   requests = requests.filter((r) => r.id !== id);
-  save(REQ_KEY, requests);
   emit();
+  void removeRequest(id).catch(() => undefined);
 }
 
 /* ---------------- reads ---------------- */
@@ -223,6 +270,15 @@ export function useCaseNotes(id: string) {
   useVersion();
   const live = useLiveMeta(id);
   return [...(live?.investigation.notes ?? []), ...(useSsr() ? [] : (extraNotes[id] ?? []))];
+}
+
+export function useSync() {
+  useVersion();
+  const ssr = useSsr();
+  return {
+    state: ssr ? ("loading" as const) : syncState,
+    error: ssr ? null : syncError,
+  };
 }
 
 export function useEntities() {
