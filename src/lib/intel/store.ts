@@ -73,11 +73,75 @@ function subscribe(cb: () => void) {
 }
 
 function useVersion() {
+  // -1 during the hydration render so server and client markup match; the
+  // client snapshot (live cases included) takes over immediately after.
   return useSyncExternalStore(
     subscribe,
     () => version,
-    () => 0,
+    () => -1,
   );
+}
+
+function useSsr() {
+  return useVersion() < 0;
+}
+
+/* ---------------- merged registry ---------------- */
+
+export function allCases(): Investigation[] {
+  return [...liveCases.map((c) => c.investigation), ...mockCases];
+}
+
+export function caseByIdAny(id: string): Investigation | undefined {
+  return allCases().find((c) => c.id === id);
+}
+
+export function isLiveCase(id: string): boolean {
+  return liveCases.some((c) => c.investigation.id === id);
+}
+
+export function liveMeta(id: string): BuiltLiveCase | undefined {
+  return liveCases.find((c) => c.investigation.id === id);
+}
+
+export function txForCase(id: string): Transaction[] {
+  const live = liveMeta(id);
+  return live ? live.transactions : transactionsForCase(id);
+}
+
+export function walletForAddress(address: string): Wallet {
+  const live = liveCases.find(
+    (c) => c.wallet.address.toLowerCase() === address.toLowerCase(),
+  );
+  if (live) return live.wallet;
+  return walletByAddress(address) ?? mockWallets[0]!;
+}
+
+/* ---------------- hooks ---------------- */
+
+export function useCases(): Investigation[] {
+  return useSsr() ? mockCases : allCases();
+}
+
+export function useActiveCaseId() {
+  return useSsr() ? demoCase.id : activeCaseId;
+}
+
+export function useActiveCase(): Investigation {
+  if (useSsr()) return demoCase;
+  return allCases().find((c) => c.id === activeCaseId) ?? demoCase;
+}
+
+export function useCaseTransactions(id: string): Transaction[] {
+  return useSsr() ? transactionsForCase(id) : txForCase(id);
+}
+
+export function useWallet(address: string): Wallet {
+  return useSsr() ? walletByAddress(address) ?? mockWallets[0]! : walletForAddress(address);
+}
+
+export function useLiveMeta(id: string): BuiltLiveCase | undefined {
+  return useSsr() ? undefined : liveMeta(id);
 }
 
 /* ---------------- merged registry ---------------- */
