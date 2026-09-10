@@ -1,19 +1,28 @@
 import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
 import type { Alert, Investigation, Transaction, VaspRequest, Wallet } from "./types";
-import type { BuiltLiveCase } from "./live/build";
+import { buildLiveCase, type BuiltLiveCase } from "./live/build";
+import { lookupWallet } from "./live/chain.functions";
+import { isLookupError, isLiveChain, type LiveChain } from "./live/types";
 import {
+  clearAllCases as dbClearAllCases,
   deleteCase as dbDeleteCase,
+  deleteTracked,
   insertNote,
   loadAcks,
   loadCases,
   loadNotes,
   loadRequests,
+  loadTracked,
   removeRequest,
   saveAcks,
   saveCase,
   saveRequest,
   setRequestStatus,
+  touchTracked,
   updateCaseStatus,
+  upsertTracked,
+  type TrackedWalletRow,
 } from "./db";
 import {
   allTransactions,
@@ -24,12 +33,32 @@ import {
   deriveStats,
 } from "./derive";
 
+export interface TrackedWallet extends TrackedWalletRow {}
+
+/** A movement picked up by the wallet tracker while the app was open. */
+export interface LiveActivity {
+  id: string;
+  caseId: string;
+  address: string;
+  direction: "IN" | "OUT";
+  counterparty: string;
+  amount: number;
+  asset: string;
+  usd: number;
+  hash: string;
+  time: string;
+  seenAt: string;
+}
 
 let liveCases: BuiltLiveCase[] = [];
 let acks: string[] = [];
 let requests: VaspRequest[] = [];
 let extraNotes: Record<string, { id: string; author: string; time: string; body: string }[]> = {};
 let activeCaseId: string | null = null;
+let tracked: TrackedWallet[] = [];
+let activity: LiveActivity[] = [];
+let tracking = false;
+let lastSweep: string | null = null;
 let syncState: "idle" | "loading" | "ready" | "error" = "idle";
 let syncError: string | null = null;
 let version = 0;
@@ -42,7 +71,7 @@ function emit() {
 
 let hydrated = false;
 
-/** Loads the shared unit caseload from the central database. */
+/** Loads your saved caseload from the database. */
 export function hydrateLiveCases() {
   if (hydrated || typeof window === "undefined") return;
   hydrated = true;
@@ -50,19 +79,22 @@ export function hydrateLiveCases() {
   emit();
   void (async () => {
     try {
-      const [cases, notes, reqs, ackIds] = await Promise.all([
+      const [cases, notes, reqs, ackIds, tw] = await Promise.all([
         loadCases(),
         loadNotes(),
         loadRequests(),
         loadAcks(),
+        loadTracked().catch(() => [] as TrackedWallet[]),
       ]);
       liveCases = cases;
       extraNotes = notes;
       requests = reqs;
       acks = ackIds;
+      tracked = tw;
       activeCaseId = liveCases[0]?.investigation.id ?? null;
       syncState = "ready";
       syncError = null;
+      startTracker();
     } catch (e) {
       syncState = "error";
       syncError = e instanceof Error ? e.message : "Could not reach the case database";
@@ -71,21 +103,23 @@ export function hydrateLiveCases() {
   })();
 }
 
-/** Re-reads the shared caseload so other officers' cases appear. */
+/** Re-reads the saved caseload. */
 export async function refreshCases() {
   syncState = "loading";
   emit();
   try {
-    const [cases, notes, reqs, ackIds] = await Promise.all([
+    const [cases, notes, reqs, ackIds, tw] = await Promise.all([
       loadCases(),
       loadNotes(),
       loadRequests(),
       loadAcks(),
+      loadTracked().catch(() => [] as TrackedWallet[]),
     ]);
     liveCases = cases;
     extraNotes = notes;
     requests = reqs;
     acks = ackIds;
+    tracked = tw;
     if (!liveCases.some((c) => c.investigation.id === activeCaseId)) {
       activeCaseId = liveCases[0]?.investigation.id ?? null;
     }
@@ -108,16 +142,161 @@ export async function addLiveCase(built: BuiltLiveCase) {
     await saveCase(built);
     syncError = null;
   } catch (e) {
-    syncError = e instanceof Error ? e.message : "Case could not be saved to the shared database";
+    syncError = e instanceof Error ? e.message : "Case could not be saved to the database";
   }
   emit();
 }
 
 export function removeLiveCase(id: string) {
   liveCases = liveCases.filter((c) => c.investigation.id !== id);
+  tracked = tracked.filter((t) => t.caseId !== id);
+  activity = activity.filter((a) => a.caseId !== id);
   if (activeCaseId === id) activeCaseId = liveCases[0]?.investigation.id ?? null;
   emit();
   void dbDeleteCase(id).catch(() => undefined);
+}
+
+/** Wipes the whole caseload — cases, ledgers, notes, requests and alerts. */
+export async function clearWorkspace() {
+  liveCases = [];
+  tracked = [];
+  activity = [];
+  requests = [];
+  extraNotes = {};
+  acks = [];
+  activeCaseId = null;
+  emit();
+  await dbClearAllCases();
+}
+
+/* ---------------- live wallet tracking ---------------- */
+
+const POLL_MS = 60_000;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+function startTracker() {
+  if (pollTimer || typeof window === "undefined") return;
+  pollTimer = setInterval(() => void sweepTracked(), POLL_MS);
+}
+
+function caseMeta(id: string) {
+  return liveCases.find((c) => c.investigation.id === id)?.investigation;
+}
+
+/** Starts watching a wallet; existing history is treated as already seen. */
+export async function trackWallet(
+  caseId: string,
+  address: string,
+  chain: string,
+  label?: string | null,
+) {
+  if (tracked.some((t) => t.caseId === caseId && t.address.toLowerCase() === address.toLowerCase()))
+    return;
+  const row: TrackedWallet = {
+    caseId,
+    address,
+    chain,
+    label: label ?? null,
+    active: true,
+    lastChecked: new Date().toISOString(),
+  };
+  tracked = [row, ...tracked];
+  emit();
+  try {
+    await upsertTracked(row);
+  } catch {
+    /* keep tracking in this session even if the write fails */
+  }
+  void sweepTracked();
+}
+
+export async function untrackWallet(caseId: string, address: string) {
+  tracked = tracked.filter(
+    (t) => !(t.caseId === caseId && t.address.toLowerCase() === address.toLowerCase()),
+  );
+  emit();
+  await deleteTracked(caseId, address).catch(() => undefined);
+}
+
+/** Checks every tracked wallet once and folds any new movement into its case. */
+export async function sweepTracked(manual = false) {
+  if (tracking) return;
+  const targets = tracked.filter((t) => t.active && isLiveChain(t.chain));
+  if (!targets.length) {
+    if (manual) toast.info("No wallets are being tracked yet");
+    return;
+  }
+  tracking = true;
+  emit();
+  let found = 0;
+
+  for (const t of targets) {
+    try {
+      const res = await lookupWallet({
+        data: { address: t.address, chain: t.chain as LiveChain, expand: false },
+      });
+      if (isLookupError(res)) continue;
+      const p = res.primary;
+      const cutoff = t.lastChecked ? Date.parse(t.lastChecked) / 1000 : 0;
+      const me = t.address.toLowerCase();
+      const fresh = p.transfers.filter((tr) => tr.ts > cutoff);
+      const latest = p.transfers.reduce((m, tr) => Math.max(m, tr.ts), 0);
+      const stamp = new Date(Math.max(latest * 1000, Date.now() - 1000)).toISOString();
+
+      if (fresh.length) {
+        found += fresh.length;
+        const items: LiveActivity[] = fresh.map((tr) => {
+          const outbound = tr.from.toLowerCase() === me;
+          return {
+            id: `${tr.hash}-${tr.ts}-${t.address}`,
+            caseId: t.caseId,
+            address: t.address,
+            direction: outbound ? "OUT" : "IN",
+            counterparty: outbound ? tr.to : tr.from,
+            amount: tr.value,
+            asset: tr.asset,
+            usd: tr.asset === p.asset ? tr.value * p.nativePriceUsd : tr.value,
+            hash: tr.hash,
+            time: new Date(tr.ts * 1000).toISOString(),
+            seenAt: new Date().toISOString(),
+          };
+        });
+        const known = new Set(activity.map((a) => a.id));
+        activity = [...items.filter((i) => !known.has(i.id)), ...activity].slice(0, 200);
+
+        const meta = caseMeta(t.caseId);
+        if (meta && meta.primaryWallet.toLowerCase() === me) {
+          // Rebuild the case so totals, risk and the graph pick the movement up.
+          const rebuilt = buildLiveCase(res, {
+            caseId: meta.id,
+            name: meta.name,
+            type: meta.type,
+            priority: meta.priority,
+            fir: meta.fir,
+            investigator: meta.investigator,
+          });
+          rebuilt.investigation.status = meta.status;
+          rebuilt.investigation.opened = meta.opened;
+          await addLiveCase(rebuilt);
+        }
+        toast.warning(
+          `${fresh.length} new movement${fresh.length > 1 ? "s" : ""} on ${t.address.slice(0, 10)}…`,
+        );
+      }
+
+      tracked = tracked.map((x) =>
+        x.caseId === t.caseId && x.address === t.address ? { ...x, lastChecked: stamp } : x,
+      );
+      void touchTracked(t.caseId, t.address, stamp).catch(() => undefined);
+    } catch {
+      /* a provider hiccup should not stop the sweep */
+    }
+  }
+
+  lastSweep = new Date().toISOString();
+  tracking = false;
+  emit();
+  if (manual && !found) toast.success("Checked — no new movement");
 }
 
 export function setActiveCase(id: string) {
@@ -308,4 +487,29 @@ export function useStats() {
   const cases = useLiveCases();
   const reqs = useRequests();
   return deriveStats(cases, reqs.filter((r) => r.status === "SENT" || r.status === "DRAFT").length);
+}
+
+/* ---------------- tracking hooks ---------------- */
+
+export function useTracked(caseId?: string): TrackedWallet[] {
+  useVersion();
+  if (useSsr()) return EMPTY;
+  return caseId ? tracked.filter((t) => t.caseId === caseId) : tracked;
+}
+
+export function useIsTracked(caseId: string, address: string): boolean {
+  const list = useTracked(caseId);
+  return list.some((t) => t.address.toLowerCase() === address.toLowerCase());
+}
+
+export function useActivity(caseId?: string): LiveActivity[] {
+  useVersion();
+  if (useSsr()) return EMPTY;
+  return caseId ? activity.filter((a) => a.caseId === caseId) : activity;
+}
+
+export function useTracking() {
+  useVersion();
+  const ssr = useSsr();
+  return { busy: ssr ? false : tracking, lastSweep: ssr ? null : lastSweep };
 }

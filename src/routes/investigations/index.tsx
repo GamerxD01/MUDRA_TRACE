@@ -1,7 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import { Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
-import { setActiveCase, useCases } from "@/lib/intel/store";
+import { clearWorkspace, removeLiveCase, setActiveCase, useCases } from "@/lib/intel/store";
 import { Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
 import { EmptyState } from "@/components/intel/EmptyState";
@@ -54,8 +56,26 @@ function Investigations() {
       <PageHeader
         eyebrow="Case management"
         title="Investigations"
-        description="Every case here was opened by tracing a real wallet on-chain."
-        actions={<NewInvestigation />}
+        description="Every case here was opened by tracing a real wallet on-chain. Delete the ones you no longer need."
+        actions={
+          <>
+            {cases.length > 0 ? (
+              <button
+                onClick={() => {
+                  if (!window.confirm(`Delete all ${cases.length} cases? This cannot be undone.`))
+                    return;
+                  void clearWorkspace()
+                    .then(() => toast.success("All cases cleared"))
+                    .catch(() => toast.error("Could not clear the caseload"));
+                }}
+                className="h-8 rounded-sm border border-high/40 px-2.5 text-[0.6875rem] font-semibold tracking-wider text-high transition-colors hover:bg-high/10"
+              >
+                CLEAR ALL CASES
+              </button>
+            ) : null}
+            <NewInvestigation />
+          </>
+        }
       />
 
       {cases.length === 0 ? <EmptyState title="No cases open" /> : null}
@@ -103,6 +123,7 @@ function Investigations() {
                   "Status",
                   "Investigator",
                   "Last updated",
+                  "",
                 ].map((h) => (
                   <th key={h} className="label-xs px-4 py-2.5 font-semibold whitespace-nowrap">
                     {h}
@@ -148,6 +169,20 @@ function Investigations() {
                   <td className="px-4 py-3 text-xs text-muted-foreground">{c.investigator}</td>
                   <td className="px-4 py-3">
                     <Mono className="text-[0.6875rem] text-muted-foreground">{utc(c.updated)}</Mono>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      title="Delete this case"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!window.confirm(`Delete ${c.id}?`)) return;
+                        removeLiveCase(c.id);
+                        toast.success(`${c.id} deleted`);
+                      }}
+                      className="rounded-sm border border-border p-1 text-muted-foreground transition-colors hover:border-high/50 hover:text-high"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
                   </td>
                 </tr>
               ))}

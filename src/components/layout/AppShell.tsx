@@ -19,7 +19,15 @@ import {
   Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { hydrateLiveCases, refreshCases, useActiveCase, useAlerts, useCases, useSync } from "@/lib/intel/store";
+import {
+  hydrateLiveCases,
+  sweepTracked,
+  useActiveCase,
+  useAlerts,
+  useCases,
+  useTracked,
+  useTracking,
+} from "@/lib/intel/store";
 import { CommandPalette } from "@/components/intel/CommandPalette";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
 
@@ -64,7 +72,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const alerts = useAlerts();
   const cases = useCases();
-  const sync = useSync();
+  const trackedWallets = useTracked();
+  const tracking = useTracking();
   const openAlerts = alerts.filter((a) => !a.ack).length;
 
   return (
@@ -181,23 +190,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="hidden items-center gap-1.5 rounded-sm border border-low/40 bg-low/10 px-2 py-1 text-[0.625rem] font-semibold tracking-wider text-low lg:flex">
             LIVE CHAIN DATA
           </span>
-          <button
-            onClick={() => void refreshCases()}
-            title="Reload the shared unit caseload"
-            className="hidden items-center gap-1.5 rounded-sm border border-border px-2 py-1 text-[0.6875rem] text-muted-foreground transition-colors hover:border-primary/40 md:flex"
-          >
-            <span
-              className={cn(
-                "size-1.5 rounded-full",
-                sync.state === "error" ? "bg-high" : sync.state === "loading" ? "animate-pulse bg-medium" : "bg-low",
-              )}
-            />
-            {sync.state === "error"
-              ? "CASE DB OFFLINE"
-              : sync.state === "loading"
-                ? "SYNCING CASE DB"
-                : "SHARED CASE DB"}
-          </button>
+          {trackedWallets.length > 0 ? (
+            <button
+              onClick={() => void sweepTracked(true)}
+              title="Check tracked wallets for new movement now"
+              className="hidden items-center gap-1.5 rounded-sm border border-border px-2 py-1 text-[0.6875rem] text-muted-foreground transition-colors hover:border-primary/40 md:flex"
+            >
+              <span
+                className={cn(
+                  "size-1.5 rounded-full",
+                  tracking.busy ? "animate-pulse bg-medium" : "bg-low",
+                )}
+              />
+              {tracking.busy ? "CHECKING WALLETS" : `TRACKING ${trackedWallets.length}`}
+            </button>
+          ) : null}
 
           <NewInvestigation />
         </header>

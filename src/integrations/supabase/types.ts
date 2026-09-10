@@ -177,6 +177,50 @@ export type Database = {
         }
         Relationships: []
       }
+      tracked_wallets: {
+        Row: {
+          active: boolean
+          address: string
+          case_id: string
+          chain: string
+          created_at: string
+          id: string
+          label: string | null
+          last_checked: string | null
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          address: string
+          case_id: string
+          chain: string
+          created_at?: string
+          id?: string
+          label?: string | null
+          last_checked?: string | null
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          address?: string
+          case_id?: string
+          chain?: string
+          created_at?: string
+          id?: string
+          label?: string | null
+          last_checked?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tracked_wallets_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "cases"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       vasp_requests: {
         Row: {
           case_id: string | null

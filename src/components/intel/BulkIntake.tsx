@@ -91,13 +91,38 @@ export function BulkIntake() {
 
   const summary = useMemo(() => {
     const done = rows.filter((r) => r.state === "done");
+    const tally = (pick: (r: BulkRow) => string | undefined) => {
+      const m = new Map<string, { wallets: number; value: number }>();
+      for (const r of done) {
+        const k = pick(r);
+        if (!k) continue;
+        const cur = m.get(k) ?? { wallets: 0, value: 0 };
+        m.set(k, { wallets: cur.wallets + 1, value: cur.value + (r.valueUsd ?? 0) });
+      }
+      return [...m.entries()].sort((a, b) => b[1].value - a[1].value);
+    };
     return {
       value: done.reduce((s, r) => s + (r.valueUsd ?? 0), 0),
       transfers: done.reduce((s, r) => s + (r.transfers ?? 0), 0),
       attributed: done.filter((r) => r.vasp).length,
       unhosted: done.filter((r) => !r.vasp).length,
+      highRisk: done.filter((r) => (r.risk ?? 0) >= 75).length,
+      byChain: tally((r) => r.chain ?? undefined),
+      byVasp: tally((r) => r.vasp ?? (r.state === "done" ? "Unhosted / no VASP reached" : undefined)),
     };
   }, [rows]);
+
+  /** Finished wallets first, highest risk on top — the queue reads as a triage list. */
+  const sortedRows = useMemo(
+    () =>
+      [...rows].sort((a, b) => {
+        const rank = (r: BulkRow) => (r.state === "done" ? 0 : r.state === "failed" ? 2 : 1);
+        if (rank(a) !== rank(b)) return rank(a) - rank(b);
+        if ((b.risk ?? -1) !== (a.risk ?? -1)) return (b.risk ?? -1) - (a.risk ?? -1);
+        return (b.valueUsd ?? 0) - (a.valueUsd ?? 0);
+      }),
+    [rows],
+  );
 
   const update = (key: string, patch: Partial<BulkRow>) =>
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -400,11 +425,12 @@ export function BulkIntake() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
         {[
           ["Wallets traced", `${counts.done}`],
           ["Transfers indexed", summary.transfers.toLocaleString()],
           ["Value traced", usd(summary.value)],
+          ["High risk wallets", `${summary.highRisk}`],
           ["Reached a VASP / unhosted", `${summary.attributed} / ${summary.unhosted}`],
         ].map(([k, v]) => (
           <div key={k} className="rounded-sm border border-border bg-surface px-3 py-2">
@@ -413,6 +439,29 @@ export function BulkIntake() {
           </div>
         ))}
       </div>
+
+      {summary.byChain.length > 0 ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {[
+            { title: "By blockchain", data: summary.byChain },
+            { title: "By nearest exchange / VASP", data: summary.byVasp },
+          ].map((b) => (
+            <Panel key={b.title} title={b.title} bodyClassName="p-0">
+              <ul className="divide-y divide-border/50">
+                {b.data.slice(0, 8).map(([k, v]) => (
+                  <li key={k} className="flex items-center justify-between gap-3 px-4 py-2">
+                    <span className="truncate text-xs">{k}</span>
+                    <Mono className="text-[0.6875rem] text-muted-foreground">
+                      {v.wallets} wallet{v.wallets > 1 ? "s" : ""} · {usd(v.value)}
+                    </Mono>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          ))}
+        </div>
+      ) : null}
+
 
       <Panel title="Batch queue" bodyClassName="p-0">
         {!rows.length ? (
@@ -437,7 +486,7 @@ export function BulkIntake() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {sortedRows.map((r) => (
                   <tr key={r.key} className="border-b border-border/50 last:border-0">
                     <td className="px-3 py-2">
                       <input

@@ -3,12 +3,14 @@ import { useEffect, useState } from "react";
 import { shortAddr } from "@/lib/intel/data";
 import {
   addCaseNote,
+  removeLiveCase,
   setActiveCase,
   setCaseStatus,
   useCaseNotes,
   useCases,
   useCaseTransactions,
 } from "@/lib/intel/store";
+import { WalletTracking } from "@/components/intel/WalletTracking";
 import {
   KeyValue,
   Meter,
@@ -60,8 +62,8 @@ function CaseWorkspace() {
       <div className="rounded-sm border border-border bg-card p-6">
         <div className="label-xs text-high">Case not available</div>
         <p className="mt-2 text-xs text-muted-foreground">
-          {caseId} is not in this session. Live traces are stored on this device only — re-run the
-          trace from the command centre.
+          {caseId} could not be loaded — it may have been deleted, or the case list is still
+          loading. Open it again from Investigations, or re-run the trace.
         </p>
       </div>
     );
@@ -105,6 +107,18 @@ function CaseWorkspace() {
               onClick={() => navigate({ to: "/requests" })}
             >
               VASP REQUEST
+            </Button>
+            <Button
+              variant="outline"
+              className="h-8 border-high/40 text-[0.6875rem] tracking-wider text-high hover:bg-high/10"
+              onClick={() => {
+                if (!window.confirm(`Delete ${c.id}? This removes the case and its ledger.`)) return;
+                removeLiveCase(c.id);
+                toast.success(`${c.id} deleted`);
+                navigate({ to: "/investigations" });
+              }}
+            >
+              DELETE CASE
             </Button>
           </>
         }
@@ -152,6 +166,7 @@ function CaseWorkspace() {
         <TabsList className="flex h-auto flex-wrap justify-start gap-1 bg-transparent p-0">
           {[
             "overview",
+            "tracking",
             "wallets",
             "transactions",
             "fund flow",
@@ -241,6 +256,12 @@ function CaseWorkspace() {
             </Panel>
           </div>
         </TabsContent>
+
+        <TabsContent value="tracking" className="mt-4">
+          <WalletTracking c={c} />
+        </TabsContent>
+
+
 
         <TabsContent value="wallets" className="mt-4">
           <Panel title="Suspect and related wallets" bodyClassName="p-0">

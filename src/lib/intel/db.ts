@@ -346,3 +346,71 @@ export async function saveAcks(ids: string[]) {
     .upsert(ids.map((alert_id) => ({ alert_id })), { onConflict: "alert_id" });
   if (error) throw new Error(error.message);
 }
+
+/* ---------------- tracked wallets ---------------- */
+
+export interface TrackedWalletRow {
+  caseId: string;
+  address: string;
+  chain: string;
+  label: string | null;
+  active: boolean;
+  /** cutoff timestamp — movement newer than this counts as new */
+  lastChecked: string | null;
+}
+
+export async function loadTracked(): Promise<TrackedWalletRow[]> {
+  const { data, error } = await supabase.from("tracked_wallets").select("*");
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    caseId: String(r["case_id"]),
+    address: String(r["address"]),
+    chain: String(r["chain"]),
+    label: (r["label"] as string | null) ?? null,
+    active: r["active"] !== false,
+    lastChecked: (r["last_checked"] as string | null) ?? null,
+  }));
+}
+
+export async function upsertTracked(row: TrackedWalletRow) {
+  const { error } = await supabase.from("tracked_wallets").upsert(
+    {
+      case_id: row.caseId,
+      address: row.address,
+      chain: row.chain,
+      label: row.label,
+      active: row.active,
+      last_checked: row.lastChecked,
+    },
+    { onConflict: "case_id,address" },
+  );
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteTracked(caseId: string, address: string) {
+  const { error } = await supabase
+    .from("tracked_wallets")
+    .delete()
+    .eq("case_id", caseId)
+    .eq("address", address);
+  if (error) throw new Error(error.message);
+}
+
+export async function touchTracked(caseId: string, address: string, lastChecked: string) {
+  const { error } = await supabase
+    .from("tracked_wallets")
+    .update({ last_checked: lastChecked })
+    .eq("case_id", caseId)
+    .eq("address", address);
+  if (error) throw new Error(error.message);
+}
+
+/* ---------------- workspace reset ---------------- */
+
+/** Removes every case (and, by cascade, its ledger, notes and tracked wallets). */
+export async function clearAllCases(): Promise<void> {
+  const { error } = await supabase.from("cases").delete().neq("id", "");
+  if (error) throw new Error(error.message);
+  await supabase.from("vasp_requests").delete().neq("id", "");
+  await supabase.from("alert_acks").delete().neq("alert_id", "");
+}
