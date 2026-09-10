@@ -293,8 +293,9 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
               <div className="md:col-span-2 flex items-start gap-2 rounded-sm border border-high/40 bg-high/5 p-2.5 text-xs text-muted-foreground">
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-high" />
                 <span>
-                  {chain} has no connected data provider. Live tracing is available for Ethereum, BNB
-                  Chain, Polygon and Tron; other networks fall back to simulated demo data.
+                  {chain} has no connected data provider. Live tracing is available for Bitcoin,
+                  Ethereum, BNB Chain, Polygon and Tron; other networks fall back to simulated demo
+                  data.
                 </span>
               </div>
             ) : null}
