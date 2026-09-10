@@ -8,6 +8,8 @@ import { Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/intel/EmptyState";
 import { usd, utc } from "@/lib/intel/format";
+import { FlowGraph } from "@/components/intel/FlowGraph";
+import { generateReportPdf } from "@/lib/intel/report-pdf";
 
 export const Route = createFileRoute("/reports")({
   head: () => ({
@@ -29,6 +31,7 @@ function Reports() {
   const c = useActiveCase();
   const cases = useCases();
   const [generated, setGenerated] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const txs = useCaseTransactions(c?.id ?? null);
 
   if (!c) {
@@ -77,10 +80,21 @@ function Reports() {
             </Button>
             <Button
               variant="outline"
-              onClick={() => window.print()}
+              disabled={exporting}
+              onClick={async () => {
+                setExporting(true);
+                try {
+                  const file = await generateReportPdf(c, txs);
+                  toast.success(`Saved ${file}`);
+                } catch {
+                  toast.error("Could not build the PDF. Try again.");
+                } finally {
+                  setExporting(false);
+                }
+              }}
               className="h-8 gap-2 text-[0.6875rem] tracking-wider"
             >
-              <FileDown className="size-3.5" /> EXPORT PDF
+              <FileDown className="size-3.5" /> {exporting ? "BUILDING PDF…" : "DOWNLOAD PDF"}
             </Button>
           </>
         }
@@ -146,6 +160,9 @@ function Reports() {
                 {c.graph.nodes.length} nodes and {c.graph.edges.length} directed value flows were
                 reconstructed from the normalized ledger.
               </p>
+              <div className="mt-3 overflow-hidden rounded-sm border border-border">
+                <FlowGraph graph={c.graph} vaspName={c.vasp} height={340} />
+              </div>
             </Section>
 
             <Section title="5. Entity identification">

@@ -81,10 +81,10 @@
   --accent-foreground: oklch(0.95 0.01 250);
   --destructive: oklch(0.6 0.212 22);
   --destructive-foreground: oklch(0.97 0.01 250);
-  --border: oklch(0.3 0.026 258);
-  --input: oklch(0.3 0.026 258);
+  --border: oklch(0.32 0.024 258);
+  --input: oklch(0.32 0.024 258);
   --ring: oklch(0.75 0.145 205);
-  --grid: oklch(0.26 0.026 258);
+  --grid: oklch(0.213 0.026 258);
   --critical: oklch(0.6 0.222 20);
   --high: oklch(0.68 0.18 40);
   --medium: oklch(0.79 0.15 84);
@@ -126,17 +126,22 @@
     -webkit-font-smoothing: antialiased;
     background-image:
       radial-gradient(
-        circle at 15% -10%,
-        oklch(0.3 0.06 220 / 0.35),
-        transparent 55%
+        circle at 12% -12%,
+        oklch(0.3 0.06 220 / 0.18),
+        transparent 48%
       ),
       linear-gradient(var(--color-grid) 1px, transparent 1px),
       linear-gradient(90deg, var(--color-grid) 1px, transparent 1px);
     background-size:
       100% 100%,
-      48px 48px,
-      48px 48px;
+      64px 64px,
+      64px 64px;
     background-attachment: fixed;
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in oklch, var(--primary) 70%, transparent);
+    outline-offset: 2px;
   }
 
   ::-webkit-scrollbar {
@@ -153,10 +158,28 @@
 }
 
 @utility panel {
-  background-color: color-mix(in oklch, var(--card) 82%, transparent);
+  background-color: color-mix(in oklch, var(--card) 92%, transparent);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, white 5%, transparent),
+    0 1px 2px oklch(0 0 0 / 0.28);
+}
+
+@utility panel-empty {
+  display: flex;
+  min-height: 118px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+@media print {
+  body {
+    background: white;
+  }
 }
 
 @utility label-xs {

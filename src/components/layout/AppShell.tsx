@@ -23,20 +23,35 @@ import { CommandPalette } from "@/components/intel/CommandPalette";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
 
 const NAV = [
-  { to: "/", label: "Command Center", icon: LayoutGrid },
-  { to: "/investigations", label: "Investigations", icon: Boxes },
-  { to: "/wallet", label: "Wallet Intelligence", icon: Wallet },
-  { to: "/transactions", label: "Transaction Explorer", icon: Table2 },
-  { to: "/graph", label: "Fund Flow Graph", icon: Share2 },
-  { to: "/attribution", label: "VASP Attribution", icon: ShieldCheck },
-  { to: "/entities", label: "Entity Intelligence", icon: Building2 },
-  { to: "/risk", label: "Risk & Typology", icon: Gauge },
-  { to: "/cross-chain", label: "Cross-Chain Intelligence", icon: Network },
-  { to: "/alerts", label: "Alerts", icon: AlertTriangle },
-  { to: "/reports", label: "Reports", icon: FileText },
-  { to: "/requests", label: "VASP Requests", icon: Activity },
-  { to: "/integrations", label: "API / Integrations", icon: Plug },
-  { to: "/settings", label: "System Settings", icon: Settings },
+  {
+    group: "Investigate",
+    items: [
+      { to: "/", label: "Command Center", icon: LayoutGrid },
+      { to: "/investigations", label: "Investigations", icon: Boxes },
+      { to: "/wallet", label: "Wallet Intelligence", icon: Wallet },
+      { to: "/transactions", label: "Transaction Explorer", icon: Table2 },
+    ],
+  },
+  {
+    group: "Intelligence",
+    items: [
+      { to: "/graph", label: "Fund Flow Graph", icon: Share2 },
+      { to: "/attribution", label: "VASP Attribution", icon: ShieldCheck },
+      { to: "/entities", label: "Entity Intelligence", icon: Building2 },
+      { to: "/risk", label: "Risk & Typology", icon: Gauge },
+      { to: "/cross-chain", label: "Cross-Chain Intelligence", icon: Network },
+      { to: "/alerts", label: "Alerts", icon: AlertTriangle },
+    ],
+  },
+  {
+    group: "Operations",
+    items: [
+      { to: "/reports", label: "Reports", icon: FileText },
+      { to: "/requests", label: "VASP Requests", icon: Activity },
+      { to: "/integrations", label: "API / Integrations", icon: Plug },
+      { to: "/settings", label: "System Settings", icon: Settings },
+    ],
+  },
 ] as const;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -65,38 +80,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-2 py-3">
-          {NAV.map((item) => {
-            const active =
-              item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={cn(
-                  "group mb-0.5 flex items-center gap-2.5 rounded-sm px-2.5 py-2 text-[0.8125rem] transition-colors",
-                  active
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                    : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
-                )}
-              >
-                <span
-                  className={cn(
-                    "h-4 w-px shrink-0 rounded-full transition-colors",
-                    active ? "bg-primary" : "bg-transparent",
-                  )}
-                />
-                <Icon className={cn("size-4", active && "text-primary")} />
-                <span className="truncate">{item.label}</span>
-                {item.to === "/alerts" && openAlerts > 0 ? (
-                  <span className="mono ml-auto rounded-sm bg-critical/15 px-1.5 text-[0.625rem] text-critical">
-                    {openAlerts}
-                  </span>
-                ) : null}
-              </Link>
-            );
-          })}
+        <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-3">
+          {NAV.map((section) => (
+            <div key={section.group}>
+              <div className="px-2.5 pb-1.5 text-[0.5625rem] font-semibold tracking-[0.16em] text-muted-foreground/70 uppercase">
+                {section.group}
+              </div>
+              {section.items.map((item) => {
+                const active =
+                  item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    className={cn(
+                      "group relative mb-0.5 flex items-center gap-2.5 rounded-sm py-2 pr-2.5 pl-3.5 text-[0.8125rem] transition-colors",
+                      active
+                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                        : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full transition-colors",
+                        active ? "bg-primary" : "bg-transparent",
+                      )}
+                    />
+                    <Icon
+                      className={cn(
+                        "size-4 shrink-0",
+                        active ? "text-primary" : "text-muted-foreground/80",
+                      )}
+                    />
+                    <span className="truncate">{item.label}</span>
+                    {item.to === "/alerts" && openAlerts > 0 ? (
+                      <span className="mono ml-auto rounded-sm bg-critical/15 px-1.5 text-[0.625rem] text-critical">
+                        {openAlerts}
+                      </span>
+                    ) : null}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="space-y-2 border-t border-sidebar-border p-3">
@@ -157,7 +184,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </span>
           <NewInvestigation />
         </header>
-        <main className="min-w-0 flex-1 space-y-5 p-5">{children}</main>
+        <main className="mx-auto min-w-0 w-full max-w-[1600px] flex-1 space-y-5 p-5 lg:p-6">{children}</main>
       </div>
     </div>
   );
