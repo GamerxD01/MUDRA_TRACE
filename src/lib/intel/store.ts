@@ -292,15 +292,18 @@ export async function sweepTracked(manual = false) {
         x.caseId === t.caseId && x.address === t.address ? { ...x, lastChecked: stamp } : x,
       );
       void touchTracked(t.caseId, t.address, stamp).catch(() => undefined);
-    } catch {
-      /* a provider hiccup should not stop the sweep */
+    } catch (err) {
+      failures.push(`${t.address.slice(0, 10)}… — ${err instanceof Error ? err.message : "check failed"}`);
     }
   }
 
   lastSweep = new Date().toISOString();
   tracking = false;
   emit();
-  if (manual && !found) toast.success("Checked — no new movement");
+  if (failures.length && (manual || failures.length === targets.length)) {
+    toast.error(`Could not check ${failures.length} wallet(s)`, { description: failures[0] });
+  }
+  if (manual && !found && !failures.length) toast.success("Checked — no new movement");
 }
 
 export function setActiveCase(id: string) {
