@@ -530,8 +530,10 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     const known = counterparty.known!;
     const share = Math.min(100, Math.round((counterparty.usd / totalOut) * 100));
     const sourceConfidence = known.confidence === "high" ? 2 : known.confidence === "medium" ? 1 : 0;
-    const directionBonus = counterparty.outUsd > 0 ? 1 : 0;
+    const outbound = counterparty.outUsd > 0;
+    const directionBonus = outbound ? 1 : 0;
     const evidenceQuality = sourceConfidence + directionBonus + (counterparty.txCount > 1 ? 1 : 0);
+    const custodial = known.role === "hot" || known.role === "deposit";
     return {
       entityName: known.name,
       depositAddress: counterparty.address,
@@ -540,13 +542,16 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       evidenceQuality,
       confidence: 0,
       claim: hops === 1 && known.role === "deposit" ? "attributed_deposit" : "interacts_with",
+      direction: outbound ? "outbound" : "inbound",
+      role: known.role,
+      servable: outbound && custodial,
     };
   }
 
   function scoreCandidate(c: VaspCandidate) {
-    // Nearest-VASP ranking: prefer shorter hops, then higher evidence quality,
-    // then larger value share. This score is used only for ordering.
-    return -c.hops * 1000 + c.evidenceQuality * 100 + c.share;
+    // Nearest-VASP ranking: a servable (outbound, custodial) contact always
+    // outranks context-only ones, then shorter hops, evidence quality and share.
+    return (c.servable ? 10000 : 0) - c.hops * 1000 + c.evidenceQuality * 100 + c.share;
   }
 
   function candidateConfidence(c: VaspCandidate, rank: number): number {
