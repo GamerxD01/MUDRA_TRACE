@@ -32,10 +32,8 @@ Additive only. Live providers, attribution scoring math, visual design, PDF layo
 ## 7. Claims discipline sweep
 - Sweep copy in empty states, new-investigation, reports, requests and wallet screens: "attributed" / "candidate VASP" / "primary respondent" instead of de-anonymised or confirmed; "prepared to satisfy applicable evidence provisions" instead of admissible; never imply a freeze happened.
 
-## 8. Requirement traceability
-- New `/compliance` route listing each PS26182 requirement with an honest status (Met / Partially met / Out of scope) and a link to the screen that demonstrates it. Scalability is Partially met; authentication is Out of scope; confidence scoring pulls its measurement status live from §9.
+## 8. Measurement harness (`/measurement` + `src/lib/intel/measurement/`)
 
-## 9. Measurement harness (`/measurement` + `src/lib/intel/measurement/`)
 - **Recall:** deterministic seeded 70/30 split of the known exchange-wallet seed list; run deposit-sweep detection on the 70% only and count recovered held-out wallets. Report the point estimate, n, and a 95% Wilson interval implemented directly. Show seed, split ratio and run date; allow re-running with a new seed and show the spread.
 - **Precision:** analyst review queue only. Flagged addresses are marked Confirmed / Rejected / Unknown with an evidence note and source URL, stored in the database. Precision and false-discovery rate come only from reviewed rows, with Wilson interval and n. Before any review exists it reads NOT MEASURED.
 - **Reliability:** three low/medium/high confidence bins comparing predicted confidence against reviewed accuracy, with n per bin; bins under n=5 are hidden. Labelled "three-bin reliability estimate".
@@ -44,5 +42,6 @@ Additive only. Live providers, attribution scoring math, visual design, PDF layo
 
 ## Technical notes
 - New table `attribution_reviews` (flagged address, chain, entity, predicted confidence, verdict, note, source URL, timestamp) with the same open access policy as existing tables.
-- New files: `src/lib/intel/measurement/{wilson.ts,heuristics.ts,recall.ts}`, `src/lib/intel/verdict.ts`, `src/routes/compliance.tsx`, `src/routes/measurement.tsx`; sidebar entries added under an Assurance group.
-- Verify: all six chains still trace, the gate blocks a low-confidence draft, bridge and swap render distinctly, both new routes render accurate states, build passes, no console errors.
+- New files: `src/lib/intel/measurement/{wilson.ts,heuristics.ts,recall.ts}`, `src/lib/intel/verdict.ts`, `src/routes/measurement.tsx`.
+- Add a Measurement entry to the sidebar under an Assurance group.
+- Verify: all six chains still trace, the gate blocks a low-confidence draft, bridge and swap render distinctly, `/measurement` renders accurately, build passes, no console errors.
