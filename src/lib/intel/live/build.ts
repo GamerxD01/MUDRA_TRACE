@@ -10,6 +10,7 @@ import type {
   TimelineEvent,
   Transaction,
   Typology,
+  VaspCandidate,
   Wallet,
 } from "../types";
 import {
@@ -20,7 +21,9 @@ import {
   type ThreatCategory,
 } from "../known-addresses";
 import { usd as fmtUsd } from "../format";
+import { computeVerdict, type VerdictType } from "../verdict";
 import type { LiveTrace, LiveTransfer, LiveWalletPayload } from "./types";
+
 
 const STABLES = new Set(["USDT", "USDC", "DAI", "BUSD", "TUSD", "FDUSD", "USDD", "PYUSD"]);
 
@@ -47,11 +50,14 @@ function short(a: string) {
 
 function kindOf(known: KnownAddress | undefined): GraphNode["kind"] {
   if (!known) return "unknown";
+  if (known.type === "Sanctioned" || known.role === "sanctioned") return "sanctioned";
   switch (known.role) {
     case "mixer":
       return "mixer";
     case "bridge":
       return "bridge";
+    case "swap":
+      return "swap";
     case "defi":
       return "defi";
     case "otc":
@@ -62,6 +68,8 @@ function kindOf(known: KnownAddress | undefined): GraphNode["kind"] {
       return "vasp";
   }
 }
+
+
 
 interface Counterparty {
   address: string;
@@ -515,6 +523,33 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
 
   // Only outbound value can establish a deposit route. An exchange that sent
   // funds to the subject is useful context, but is not a receiving VASP.
+  const totalOut = cps.reduce((s, c) => s + c.outUsd, 0) || 1;
+  const vaspCandidates: VaspCandidate[] = [];
+
+  function candidateFrom(counterparty: Counterparty, hops: number, via?: string): VaspCandidate {
+    const known = counterparty.known!;
+    const share = Math.min(100, Math.round((counterparty.usd / totalOut) * 100));
+    const sourceConfidence = known.confidence === "high" ? 2 : known.confidence === "medium" ? 1 : 0;
+    const directionBonus = counterparty.outUsd > 0 ? 1 : 0;
+    const evidenceQuality = sourceConfidence + directionBonus + (counterparty.txCount > 1 ? 1 : 0);
+    return {
+      entityName: known.name,
+      depositAddress: counterparty.address,
+      hops,
+      share,
+      evidenceQuality,
+      confidence: 0,
+      claim: hops === 1 && known.role === "deposit" ? "attributed_deposit" : "interacts_with",
+    };
+  }
+
+  function scoreCandidate(c: VaspCandidate) {
+    // Nearest-VASP rule, preserved exactly: prefer shorter hops, then higher
+    // evidence quality (public-source reliability + direction + repeat), then
+    // larger value share, then more observed transfers.
+    return -c.hops * 1000 + c.evidenceQuality * 100 + c.share;
+  }
+
   const directVasp = hop1
     .filter((c) => c.outUsd > 0 && (c.known?.role === "hot" || c.known?.role === "deposit"))
     .sort((a, b) => {
@@ -529,6 +564,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     vaspHops = 1;
     vaspDirect = "YES";
     vaspUsd = directVasp.usd;
+    vaspCandidates.push(candidateFrom(directVasp, 1));
   }
 
   let h2 = 0;
@@ -564,6 +600,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
         timestamp: iso(c.lastTs),
         risk: c.risk,
       });
+      vaspCandidates.push(candidateFrom(c, 2, parentId));
       if (!vaspNodeId || (vaspHops > 1 && c.usd > vaspUsd)) {
         if (!directVasp) {
           vaspNodeId = id;
@@ -578,6 +615,11 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       }
     }
   }
+
+  for (const c of vaspCandidates) {
+    c.confidence = Math.min(100, Math.round(scoreCandidate(c)));
+  }
+
 
   const vaspPath = vaspNodeId
     ? vaspVia
@@ -637,6 +679,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     const confidence = Number(
       evidence.reduce((s, e) => s + (e.matched ? e.weight : 0), 0).toFixed(1),
     );
+    const claim = vaspDirect === "YES" && vaspKnown?.role === "deposit" ? "attributed_deposit" : "interacts_with";
     attributions.push({
       caseId: o.caseId,
       entityId: vaspName.toLowerCase().replace(/[^a-z]/g, ""),
@@ -644,11 +687,13 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       confidence,
       hops: vaspHops,
       directDeposit: vaspDirect,
+      claim,
       depositAddress: vaspAddress,
       evidence,
-      narrative: `Live ${p.chain} data shows outbound value reaching a publicly tagged ${vaspName} ${vaspHops} hop${vaspHops > 1 ? "s" : ""} from the subject wallet, carrying roughly ${share}% of traced outbound value. The ${sourceConfidence}-confidence label comes from ${vaspKnown?.source ?? "a public address dataset"}; the final score also measures direction, proximity, value concentration and repeat transfers.`,
+      narrative: `Live ${p.chain} data shows the subject wallet interacts with a publicly tagged ${vaspName} ${vaspHops} hop${vaspHops > 1 ? "s" : ""} downstream, carrying roughly ${share}% of traced outbound value. The ${sourceConfidence}-confidence label comes from ${vaspKnown?.source ?? "a public address dataset"}; the score measures direction, proximity, value concentration and repeat transfers. Where ${claim === "attributed_deposit" ? "a direct deposit role is tagged" : "only an interaction path is established"}, the draftable claim is "${claim === "attributed_deposit" ? "attributed deposit address" : "interacts with"}".`,
     });
   }
+
 
   /* ---- timeline ---- */
   const timeline: TimelineEvent[] = p.transfers
@@ -707,6 +752,19 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
 
   const amountUsd = Math.round(transactions.reduce((s, t) => s + t.usd, 0));
 
+  const verdict = computeVerdict({
+    primaryChain: chain,
+    vaspName,
+    vaspAddress,
+    vaspConfidence: attributions[0]?.confidence ?? 0,
+    depositClaim: attributions[0]?.claim === "attributed_deposit",
+    directDeposit: vaspDirect === "YES",
+    hops: vaspHops,
+    knownRole: vaspKnown?.role,
+    knownType: vaspKnown?.type,
+  });
+
+
   const investigation: Investigation = {
     id: o.caseId,
     name: o.name,
@@ -723,7 +781,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     priority: o.priority,
     fir: o.fir,
     amountUsd,
-    summary: `Live ${p.chain} lookup of ${p.address}. ${p.transfers.length} transfers retrieved, ${cps.length} counterparties identified${vaspName ? `, nearest exchange ${vaspName} at ${vaspHops} hop(s)` : ", no exchange reached within the traced depth"}. Balances and transfers are real chain data; risk score, typologies and attribution confidence are estimated by Mudra Trace rules.`,
+    summary: `Live ${p.chain} lookup of ${p.address}. ${p.transfers.length} transfers retrieved, ${cps.length} counterparties identified${vaspName ? `, nearest exchange ${vaspName} at ${vaspHops} hop(s)` : ", no exchange reached within the traced depth"}. Balances and transfers are real chain data; risk score, typologies and attribution confidence are estimated by Mudra Trace rules. Verdict: ${verdict.label}.`,
     notes: o.note
       ? [{ id: "n1", author: o.investigator, time: p.fetchedAt, body: o.note }]
       : [],
@@ -733,7 +791,14 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     timeline,
     graph,
     attributions,
+    vaspCandidates: vaspCandidates
+      .slice()
+      .sort((a, b) => scoreCandidate(b) - scoreCandidate(a))
+      .slice(0, 10),
+    verdictType: verdict.type,
+    verdictReason: verdict.reason,
   };
+
 
   return {
     investigation,

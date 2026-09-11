@@ -15,6 +15,8 @@ export const CHAINS: Chain[] = [
   "BNB Chain",
   "Solana",
   "Polygon",
+  "Litecoin",
+  "Avalanche",
 ];
 
 export const CHAIN_ASSET: Record<Chain, string> = {
@@ -24,7 +26,10 @@ export const CHAIN_ASSET: Record<Chain, string> = {
   "BNB Chain": "BNB",
   Solana: "SOL",
   Polygon: "POL",
+  Litecoin: "LTC",
+  Avalanche: "AVAX",
 };
+
 
 export function shortAddr(a: string, head = 6, tail = 4) {
   if (!a) return "—";

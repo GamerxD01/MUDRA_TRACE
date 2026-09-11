@@ -31,8 +31,9 @@ const LIVE_STAGES = [
   "Expanding high-value counterparties (hop 2)",
   "Matching against known VASP address sets",
   "Scoring risk and detecting typologies",
-  "Building fund-flow graph and attribution",
+  "Building fund-flow graph and candidate attribution",
 ];
+
 
 function newCaseId() {
   const d = new Date();
@@ -325,11 +326,11 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
                   {result.transfers} transfers retrieved.{" "}
                   {result.vasp ? (
                     <>
-                      Nearest exchange: <span className="text-vasp">{result.vasp}</span> · estimated
-                      confidence {result.confidence}%.
+                      Candidate primary respondent: <span className="text-vasp">{result.vasp}</span> ·
+                      estimated confidence {result.confidence}%.
                     </>
                   ) : (
-                    <>No known exchange reached within the traced depth.</>
+                    <>No candidate VASP reached within the traced depth.</>
                   )}
                 </p>
                 {result.warnings.length ? (
@@ -344,6 +345,7 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
                 </Button>
               </div>
             ) : null}
+
           </div>
         )}
       </DialogContent>

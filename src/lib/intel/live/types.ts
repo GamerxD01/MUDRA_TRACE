@@ -8,6 +8,19 @@ export type LiveChain =
   | "Bitcoin"
   | "Solana";
 
+export interface ChainRegistryEntry {
+  id: LiveChain | string;
+  displayName: string;
+  addressValidator: (address: string) => boolean;
+  providerFn: () => Promise<unknown>;
+  status: "live" | "planned";
+}
+
+const BTC_ADDRESS = /^(bc1[a-zA-HJ-NP-Z0-9]{25,87}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/;
+const SOL_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const TRON_ADDRESS = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
+const EVM_ADDRESS = /^0x[a-fA-F0-9]{40}$/;
+
 export const LIVE_CHAINS: LiveChain[] = [
   "Ethereum",
   "BNB Chain",
@@ -21,7 +34,92 @@ export function isLiveChain(c: Chain | string): c is LiveChain {
   return (LIVE_CHAINS as string[]).includes(c);
 }
 
-const BTC_ADDRESS = /^(bc1[a-zA-HJ-NP-Z0-9]{25,87}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/;
+/** Stable registry used by dropdowns and the health panel. Existing chains are live;
+ *  planned entries are shown as not yet wired. */
+export const CHAIN_REGISTRY: ChainRegistryEntry[] = [
+  {
+    id: "Ethereum",
+    displayName: "Ethereum",
+    addressValidator: (a) => EVM_ADDRESS.test(a.trim()),
+    providerFn: async () => {
+      const { fetchWallet } = await import("./provider.server");
+      return fetchWallet("Ethereum", "0x0000000000000000000000000000000000000000");
+    },
+    status: "live",
+  },
+  {
+    id: "BNB Chain",
+    displayName: "BNB Chain",
+    addressValidator: (a) => EVM_ADDRESS.test(a.trim()),
+    providerFn: async () => {
+      const { fetchWallet } = await import("./provider.server");
+      return fetchWallet("BNB Chain", "0x0000000000000000000000000000000000000000");
+    },
+    status: "live",
+  },
+  {
+    id: "Polygon",
+    displayName: "Polygon",
+    addressValidator: (a) => EVM_ADDRESS.test(a.trim()),
+    providerFn: async () => {
+      const { fetchWallet } = await import("./provider.server");
+      return fetchWallet("Polygon", "0x0000000000000000000000000000000000000000");
+    },
+    status: "live",
+  },
+  {
+    id: "Tron",
+    displayName: "Tron",
+    addressValidator: (a) => TRON_ADDRESS.test(a.trim()),
+    providerFn: async () => {
+      const { fetchWallet } = await import("./provider.server");
+      return fetchWallet("Tron", "TNTD2P8H5KPMxVLY4q6MxTHa46pWAHSTJP");
+    },
+    status: "live",
+  },
+  {
+    id: "Bitcoin",
+    displayName: "Bitcoin",
+    addressValidator: (a) => BTC_ADDRESS.test(a.trim()),
+    providerFn: async () => {
+      const { fetchWallet } = await import("./provider.server");
+      return fetchWallet("Bitcoin", "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh");
+    },
+    status: "live",
+  },
+  {
+    id: "Solana",
+    displayName: "Solana",
+    addressValidator: (a) => SOL_ADDRESS.test(a.trim()) && !TRON_ADDRESS.test(a.trim()),
+    providerFn: async () => {
+      const { fetchWallet } = await import("./provider.server");
+      return fetchWallet("Solana", "11111111111111111111111111111111");
+    },
+    status: "live",
+  },
+  {
+    id: "Litecoin",
+    displayName: "Litecoin",
+    addressValidator: () => false,
+    providerFn: async () => undefined,
+    status: "planned",
+  },
+  {
+    id: "Avalanche",
+    displayName: "Avalanche C-Chain",
+    addressValidator: () => false,
+    providerFn: async () => undefined,
+    status: "planned",
+  },
+];
+
+export function chainDisplayName(id: string) {
+  return CHAIN_REGISTRY.find((c) => c.id === id)?.displayName ?? id;
+}
+
+export function isChainLive(id: string) {
+  return CHAIN_REGISTRY.find((c) => c.id === id)?.status === "live";
+}
 
 export interface LiveTransfer {
   hash: string;
@@ -68,21 +166,19 @@ export function isLookupError(r: LiveLookupResult): r is LiveLookupError {
   return "error" in r;
 }
 
-const SOL_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-
 export function detectChain(address: string): LiveChain | null {
   const a = address.trim();
-  if (/^0x[a-fA-F0-9]{40}$/.test(a)) return "Ethereum";
-  if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a)) return "Tron";
+  if (EVM_ADDRESS.test(a)) return "Ethereum";
+  if (TRON_ADDRESS.test(a)) return "Tron";
   if (BTC_ADDRESS.test(a)) return "Bitcoin";
-  if (SOL_ADDRESS.test(a)) return "Solana";
+  if (SOL_ADDRESS.test(a) && !TRON_ADDRESS.test(a)) return "Solana";
   return null;
 }
 
 export function isValidAddress(address: string, chain: LiveChain): boolean {
   const a = address.trim();
-  if (chain === "Tron") return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a);
+  if (chain === "Tron") return TRON_ADDRESS.test(a);
   if (chain === "Bitcoin") return BTC_ADDRESS.test(a);
-  if (chain === "Solana") return SOL_ADDRESS.test(a) && !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a);
-  return /^0x[a-fA-F0-9]{40}$/.test(a);
+  if (chain === "Solana") return SOL_ADDRESS.test(a) && !TRON_ADDRESS.test(a);
+  return EVM_ADDRESS.test(a);
 }

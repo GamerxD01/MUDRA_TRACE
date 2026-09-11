@@ -11,6 +11,7 @@ import {
   ListPlus,
   Network,
   Plug,
+  Ruler,
   Search,
   Settings,
   ShieldCheck,
@@ -18,6 +19,7 @@ import {
   Table2,
   Wallet,
 } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 import {
   hydrateLiveCases,
@@ -59,10 +61,12 @@ const NAV = [
     items: [
       { to: "/reports", label: "Reports", icon: FileText },
       { to: "/requests", label: "VASP Requests", icon: Activity },
+      { to: "/measurement", label: "Measurement", icon: Ruler },
       { to: "/integrations", label: "API / Integrations", icon: Plug },
       { to: "/settings", label: "System Settings", icon: Settings },
     ],
   },
+
 ] as const;
 
 export function AppShell({ children }: { children: React.ReactNode }) {

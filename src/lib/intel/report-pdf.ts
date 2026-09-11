@@ -296,21 +296,29 @@ export async function generateReportPdf(
     );
   else para(ctx, "No attribution evidence recorded.", c.id);
 
-  heading(ctx, "11. Recommended action", c.id);
+  heading(ctx, "11. Facts vs inference", c.id);
+  bullets(ctx, [
+    "FACTS — wallet address, balance, transfers, counterparties and transaction hashes are retrieved from live chain providers and public explorers.",
+    "FACTS — public entity tags are matched against a curated address registry with noted provenance.",
+    "INFERENCE — attribution confidence, VASP ranking, claim strength, risk score, typologies and the drafting verdict are computed by Mudra Trace rules over the chain data.",
+  ], c.id);
+
+  heading(ctx, "12. Recommended action", c.id);
   para(
     ctx,
-    top
-      ? `Issue a lawful disclosure request to ${top.entityName} for KYC records, deposit history and linked account information for deposit address ${top.depositAddress}. Consider a parallel freeze request where the balance remains on-platform.`
+    top && c.verdictType === "VASP_DEPOSIT"
+      ? `Prepare a lawful disclosure request to ${top.entityName} for KYC records, deposit history and linked account information for deposit address ${top.depositAddress}. Where the balance remains on-platform, prepare a parallel preservation request. Neither step has been executed automatically.`
       : "Continue passive monitoring; re-run attribution after the next intelligence refresh.",
     c.id,
   );
 
-  heading(ctx, "12. Technical appendix", c.id);
+  heading(ctx, "13. Technical appendix", c.id);
   para(
     ctx,
-    `Data sources: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved ${utc(c.updated)}. Balances, transfers and counterparties are as reported by those sources. Entity attribution is matched against a curated public registry of exchange, mixer and bridge addresses; attribution confidence, risk scores and typology detections are Mudra Trace computations over that data, not third-party intelligence feeds. All timestamps UTC.`,
+    `Data sources: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved ${utc(c.updated)}. Balances, transfers and counterparties are as reported by those sources. Entity attribution is matched against a curated public registry of exchange, mixer, bridge and swap-router addresses; attribution confidence, risk scores, typology detections and verdicts are Mudra Trace computations over that data, not third-party intelligence feeds. All timestamps UTC.`,
     c.id,
   );
+
 
   // Page numbers
   const pages = doc.getNumberOfPages();

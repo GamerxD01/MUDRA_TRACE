@@ -232,24 +232,51 @@ function Reports() {
               </ul>
             </Section>
 
-            <Section title="11. Recommended action">
+            <Section title="11. Facts vs inference">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div>
+                  <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-foreground/80">
+                    Facts (chain data + public tags)
+                  </h4>
+                  <ul className="space-y-1 text-xs text-muted-foreground">
+                    <li>Wallet address, balance and transfers retrieved from live providers.</li>
+                    <li>Counterparty addresses and transaction hashes recorded on-chain.</li>
+                    <li>Public entity tags matched from curated address datasets.</li>
+                  </ul>
+                </div>
+                <div>
+                  <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-foreground/80">
+                    Inference (Mudra Trace computation)
+                  </h4>
+                  <ul className="space-y-1 text-xs text-muted-foreground">
+                    <li>Attribution confidence, VASP ranking and claim strength.</li>
+                    <li>Risk score, typologies and laundering pattern detections.</li>
+                    <li>Verdict and drafting-gate recommendation.</li>
+                  </ul>
+                </div>
+              </div>
+            </Section>
+
+            <Section title="12. Recommended action">
               <p className="text-muted-foreground">
-                {top
-                  ? `Issue a lawful disclosure request to ${top.entityName} for KYC records, deposit history and linked account information for deposit address ${shortAddr(top.depositAddress, 12, 8)}. Consider a parallel freeze request where the balance remains on-platform.`
+                {top && c.verdictType === "VASP_DEPOSIT"
+                  ? `Prepare a lawful disclosure request to ${top.entityName} for KYC records, deposit history and linked account information for deposit address ${shortAddr(top.depositAddress, 12, 8)}. Where the balance remains on-platform, prepare a parallel preservation request. Neither step has been executed automatically.`
                   : "Continue passive monitoring; re-run attribution after the next intelligence refresh."}
               </p>
             </Section>
 
-            <Section title="12. Technical appendix">
+            <Section title="13. Technical appendix">
               <p className="text-muted-foreground">
                 Data sources: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid
                 (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved {utc(c.updated)}.
                 Balances, transfers and counterparties are as reported by those sources. Entity
-                attribution is matched against a curated public registry of exchange, mixer and bridge
-                addresses; attribution confidence, risk scores and typology detections are Mudra Trace
-                computations over that data, not third-party intelligence feeds. All timestamps UTC.
+                attribution is matched against a curated public registry of exchange, mixer, bridge and
+                swap-router addresses; attribution confidence, risk scores, typology detections and
+                verdicts are Mudra Trace computations over that data, not third-party intelligence feeds.
+                All timestamps UTC.
               </p>
             </Section>
+
           </div>
         </Panel>
       ) : null}

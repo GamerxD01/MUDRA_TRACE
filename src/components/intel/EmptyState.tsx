@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
  */
 export function EmptyState({
   title = "No live traces yet",
-  detail = "Run a wallet trace to populate this screen. Mudra Trace queries the chain directly — nothing here is pre-loaded.",
+  detail = "Run a wallet trace to populate this screen. Mudra Trace queries the chain directly and attributes a candidate VASP — nothing here is pre-loaded.",
 }: {
   title?: string;
   detail?: string;
@@ -32,3 +32,4 @@ export function EmptyState({
     </Panel>
   );
 }
+

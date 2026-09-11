@@ -82,7 +82,7 @@ export function Tag({
   className,
 }: {
   children: ReactNode;
-  tone?: "neutral" | "primary" | "vasp" | "info";
+  tone?: "neutral" | "primary" | "vasp" | "info" | "success" | "warning";
   className?: string;
 }) {
   const tones = {
@@ -90,7 +90,10 @@ export function Tag({
     primary: "border-primary/40 bg-primary/10 text-primary",
     vasp: "border-vasp/40 bg-vasp/10 text-vasp",
     info: "border-info/40 bg-info/10 text-info",
+    success: "border-success/40 bg-success/10 text-success",
+    warning: "border-warning/40 bg-warning/10 text-warning",
   };
+
   return (
     <span
       className={cn(
