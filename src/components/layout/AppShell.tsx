@@ -11,7 +11,6 @@ import {
   ListPlus,
   Network,
   Plug,
-  Ruler,
   Search,
   Settings,
   ShieldCheck,
