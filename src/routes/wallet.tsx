@@ -4,7 +4,9 @@ import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
 import type { Transaction } from "@/lib/intel/types";
 import { useActiveCase, useCaseTransactions, useLiveMeta, useWallet } from "@/lib/intel/store";
+import { addressUrl, txUrl } from "@/lib/intel/explorer";
 import {
+  CopyableAddress,
   KeyValue,
   Meter,
   Mono,

@@ -10,7 +10,7 @@ import {
 } from "@/lib/intel/store";
 import type { Investigation } from "@/lib/intel/types";
 import { isLiveChain } from "@/lib/intel/live/types";
-import { Mono, Panel } from "@/components/intel/primitives";
+import { CopyableAddress, Mono, Panel } from "@/components/intel/primitives";
 import { shortAddr } from "@/lib/intel/data";
 import { usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
