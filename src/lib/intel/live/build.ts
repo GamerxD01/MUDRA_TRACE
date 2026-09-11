@@ -624,9 +624,11 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     }
   }
 
-  for (const c of vaspCandidates) {
-    c.confidence = Math.min(100, Math.round(scoreCandidate(c)));
+  vaspCandidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+  for (const [i, c] of vaspCandidates.entries()) {
+    c.confidence = candidateConfidence(c, i);
   }
+
 
 
   const vaspPath = vaspNodeId
