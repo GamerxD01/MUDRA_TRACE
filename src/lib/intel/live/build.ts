@@ -544,11 +544,19 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   }
 
   function scoreCandidate(c: VaspCandidate) {
-    // Nearest-VASP rule, preserved exactly: prefer shorter hops, then higher
-    // evidence quality (public-source reliability + direction + repeat), then
-    // larger value share, then more observed transfers.
+    // Nearest-VASP ranking: prefer shorter hops, then higher evidence quality,
+    // then larger value share. This score is used only for ordering.
     return -c.hops * 1000 + c.evidenceQuality * 100 + c.share;
   }
+
+  function candidateConfidence(c: VaspCandidate, rank: number): number {
+    const base = 95 - rank * 15;
+    const evidence = c.evidenceQuality * 10;
+    const value = Math.min(20, c.share * 0.25);
+    const proximity = Math.max(0, 20 - (c.hops - 1) * 15);
+    return Math.min(100, Math.max(5, Math.round(base + evidence + value + proximity)));
+  }
+
 
   const directVasp = hop1
     .filter((c) => c.outUsd > 0 && (c.known?.role === "hot" || c.known?.role === "deposit"))
