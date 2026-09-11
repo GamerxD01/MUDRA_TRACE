@@ -1,172 +1,105 @@
-import json, re, collections
+#!/usr/bin/env python3
+"""Build the compact runtime VASP registry from pinned public datasets.
 
-accounts = json.load(open('/tmp/accounts.json'))
+Internal build tool only: it never runs in the investigator interface. It does
+not infer addresses; malformed, unnamed, generic, and unrelated labels are
+excluded. Existing curated threat/bridge/mixer records retain runtime priority.
+"""
+import collections, csv, hashlib, io, json, re, urllib.request
+from dataclasses import dataclass
 
-# entity prefix -> (display name, entityId, type, role, risk, kyc)
-E = [
-    ("binance us", "Binance.US", "binanceus", "VASP", 22, "STRONG"),
-    ("binance", "Binance", "binance", "VASP", 20, "STRONG"),
-    ("coinbase", "Coinbase", "coinbase", "VASP", 16, "STRONG"),
-    ("kraken", "Kraken", "kraken", "VASP", 18, "STRONG"),
-    ("okx", "OKX", "okx", "VASP", 24, "STRONG"),
-    ("bybit", "Bybit", "bybit", "VASP", 28, "PARTIAL"),
-    ("htx", "HTX (Huobi)", "htx", "VASP", 34, "PARTIAL"),
-    ("huobi", "HTX (Huobi)", "htx", "VASP", 34, "PARTIAL"),
-    ("gate.io", "Gate.io", "gateio", "VASP", 32, "PARTIAL"),
-    ("kucoin", "KuCoin", "kucoin", "VASP", 33, "PARTIAL"),
-    ("gemini", "Gemini", "gemini", "VASP", 15, "STRONG"),
-    ("crypto.com", "Crypto.com", "cryptocom", "VASP", 20, "STRONG"),
-    ("bitfinex", "Bitfinex", "bitfinex", "VASP", 26, "PARTIAL"),
-    ("bitstamp", "Bitstamp", "bitstamp", "VASP", 18, "STRONG"),
-    ("mexc", "MEXC", "mexc", "VASP", 38, "PARTIAL"),
-    ("upbit", "Upbit", "upbit", "VASP", 20, "STRONG"),
-    ("bithumb", "Bithumb", "bithumb", "VASP", 22, "STRONG"),
-    ("korbit", "Korbit", "korbit", "VASP", 22, "STRONG"),
-    ("coinone", "Coinone", "coinone", "VASP", 24, "STRONG"),
-    ("deribit", "Deribit", "deribit", "VASP", 30, "PARTIAL"),
-    ("bitmex", "BitMEX", "bitmex", "VASP", 32, "PARTIAL"),
-    ("bitget", "Bitget", "bitget", "VASP", 36, "PARTIAL"),
-    ("lbank", "LBank", "lbank", "VASP", 42, "NONE"),
-    ("whitebit", "WhiteBIT", "whitebit", "VASP", 34, "PARTIAL"),
-    ("bingx", "BingX", "bingx", "VASP", 38, "PARTIAL"),
-    ("phemex", "Phemex", "phemex", "VASP", 38, "PARTIAL"),
-    ("xt.com", "XT.com", "xtcom", "VASP", 44, "NONE"),
-    ("coinex", "CoinEx", "coinex", "VASP", 40, "PARTIAL"),
-    ("btcturk", "BtcTurk", "btcturk", "VASP", 26, "STRONG"),
-    ("paribu", "Paribu", "paribu", "VASP", 28, "STRONG"),
-    ("luno", "Luno", "luno", "VASP", 24, "STRONG"),
-    ("bitso", "Bitso", "bitso", "VASP", 24, "STRONG"),
-    ("robinhood", "Robinhood", "robinhood", "VASP", 18, "STRONG"),
-    ("revolut", "Revolut", "revolut", "VASP", 18, "STRONG"),
-    ("nexo", "Nexo", "nexo", "VASP", 30, "PARTIAL"),
-    ("bitrue", "Bitrue", "bitrue", "VASP", 40, "PARTIAL"),
-    ("poloniex", "Poloniex", "poloniex", "VASP", 36, "PARTIAL"),
-    ("bitflyer", "bitFlyer", "bitflyer", "VASP", 20, "STRONG"),
-    ("coincheck", "Coincheck", "coincheck", "VASP", 24, "STRONG"),
-    ("indodax", "Indodax", "indodax", "VASP", 30, "PARTIAL"),
-    ("bitmart", "BitMart", "bitmart", "VASP", 42, "PARTIAL"),
-    ("digifinex", "DigiFinex", "digifinex", "VASP", 42, "PARTIAL"),
-    ("hotbit", "Hotbit", "hotbit", "VASP", 46, "NONE"),
-    ("bitvavo", "Bitvavo", "bitvavo", "VASP", 20, "STRONG"),
-    ("bitpanda", "Bitpanda", "bitpanda", "VASP", 20, "STRONG"),
-    ("swissborg", "SwissBorg", "swissborg", "VASP", 24, "STRONG"),
-    ("okcoin", "OKCoin", "okcoin", "VASP", 26, "STRONG"),
-    ("ftx", "FTX (defunct)", "ftx", "VASP", 48, "PARTIAL"),
-    ("celsius", "Celsius (defunct)", "celsius", "VASP", 46, "PARTIAL"),
-    # India
-    ("wazirx", "WazirX (India)", "wazirx", "VASP", 30, "STRONG"),
-    ("coindcx", "CoinDCX (India)", "coindcx", "VASP", 26, "STRONG"),
-    ("bitbns", "Bitbns (India)", "bitbns", "VASP", 30, "STRONG"),
-    ("zebpay", "ZebPay (India)", "zebpay", "VASP", 28, "STRONG"),
-    ("unocoin", "Unocoin (India)", "unocoin", "VASP", 28, "STRONG"),
-    ("coinswitch", "CoinSwitch (India)", "coinswitch", "VASP", 28, "STRONG"),
-    ("giottus", "Giottus (India)", "giottus", "VASP", 30, "STRONG"),
-    ("mudrex", "Mudrex (India)", "mudrex", "VASP", 30, "STRONG"),
-    ("buyucoin", "BuyUcoin (India)", "buyucoin", "VASP", 32, "PARTIAL"),
-    # payments / on-ramps
-    ("moonpay", "MoonPay", "moonpay", "VASP", 22, "STRONG"),
-    ("transak", "Transak", "transak", "VASP", 22, "STRONG"),
-    ("banxa", "Banxa", "banxa", "VASP", 24, "STRONG"),
-    ("bitpay", "BitPay", "bitpay", "VASP", 24, "STRONG"),
-    # OTC desks
-    ("wintermute", "Wintermute (OTC)", "wintermute", "OTC", 34, "PARTIAL"),
-    ("cumberland", "Cumberland (OTC)", "cumberland", "OTC", 32, "PARTIAL"),
-    # stablecoin issuers
-    ("tether", "Tether Treasury", "tether", "Custodial Wallet", 12, "STRONG"),
-    ("circle", "Circle / USDC", "circle", "Custodial Wallet", 12, "STRONG"),
-    # mixers & no-KYC swap services
-    ("tornado.cash", "Tornado Cash", "tornado-cash", "Mixer", 97, "NONE"),
-    ("fixedfloat", "FixedFloat (no-KYC swap)", "fixedfloat", "Mixer", 78, "NONE"),
-    ("changenow", "ChangeNOW (no-KYC swap)", "changenow", "Mixer", 70, "NONE"),
-    ("sideshift", "SideShift (no-KYC swap)", "sideshift", "Mixer", 72, "NONE"),
-    ("simpleswap", "SimpleSwap (no-KYC swap)", "simpleswap", "Mixer", 70, "NONE"),
-    # bridges
-    ("wormhole", "Wormhole Bridge", "wormhole", "Bridge", 55, "NONE"),
-    ("stargate", "Stargate Bridge", "stargate", "Bridge", 52, "NONE"),
-    ("multichain", "Multichain (Anyswap) Bridge", "multichain", "Bridge", 66, "NONE"),
-    ("across", "Across Bridge", "across", "Bridge", 52, "NONE"),
-    ("synapse", "Synapse Bridge", "synapse", "Bridge", 54, "NONE"),
-    ("hop protocol", "Hop Bridge", "hop", "Bridge", 52, "NONE"),
-    ("celer", "Celer cBridge", "celer", "Bridge", 54, "NONE"),
-    ("arbitrum", "Arbitrum Bridge", "arbitrumbridge", "Bridge", 40, "NONE"),
-    ("optimism", "Optimism Gateway", "optimismbridge", "Bridge", 40, "NONE"),
-    ("polygon", "Polygon PoS Bridge", "polygonbridge", "Bridge", 40, "NONE"),
-    # DeFi routers
-    ("uniswap", "Uniswap Router", "uniswap", "DeFi", 38, "NONE"),
-    ("pancakeswap", "PancakeSwap Router", "pancakeswap", "DeFi", 40, "NONE"),
-    ("sushiswap", "SushiSwap Router", "sushiswap", "DeFi", 40, "NONE"),
-    ("1inch", "1inch Router", "1inch", "DeFi", 38, "NONE"),
-    ("0x", "0x Protocol Router", "0x", "DeFi", 38, "NONE"),
-    ("curve.fi", "Curve Router", "curve", "DeFi", 36, "NONE"),
-]
-
-CAP = 600           # per entity+role cap keeps the bundle bounded
-DEPOSIT_CAP = 400
-
-out = {}
-counts = collections.Counter()
-
-def match(nt):
-    low = nt.lower()
-    for prefix, name, eid, etype, risk, kyc in E:
-        if low == prefix or low.startswith(prefix + " ") or low.startswith(prefix + ":"):
-            return (name, eid, etype, risk, kyc)
-    return None
-
-for a in accounts:
-    nt = (a.get('nameTag') or '').strip()
-    if not nt:
-        continue
-    m = match(nt)
-    if not m:
-        continue
-    name, eid, etype, risk, kyc = m
-    low = nt.lower()
-    if etype == 'Mixer':
-        role = 'mixer'
-    elif etype == 'Bridge':
-        role = 'bridge'
-    elif etype == 'DeFi':
-        role = 'defi'
-    elif etype == 'OTC':
-        role = 'otc'
-    elif ' dep' in low or 'deposit' in low:
-        role = 'deposit'
-    else:
-        role = 'hot'
-    key = (eid, role)
-    cap = DEPOSIT_CAP if role == 'deposit' else CAP
-    if counts[key] >= cap:
-        continue
-    counts[key] += 1
-    addr = a['address'].lower()
-    if addr in out:
-        continue
-    out[addr] = (name, eid, etype, role, risk, kyc, nt)
-
-# group addresses by identical metadata for compact output
-groups = collections.OrderedDict()
-for addr, meta in out.items():
-    k = meta[:6]
-    groups.setdefault(k, []).append(addr)
-
-lines = []
-lines.append('/* eslint-disable */')
-lines.append('// AUTO-GENERATED — do not edit by hand.')
-lines.append('// Source: Etherscan public name tags aggregated by github.com/dawsbot/eth-labels')
-lines.append('// (data/json/accounts.json, chains: Ethereum, BNB Chain, Base, Arbitrum, Optimism,')
-lines.append('// Avalanche, Celo, Gnosis). Regenerated with scripts/generate-known-addresses.py.')
-lines.append('import type { KnownAddressGroup } from "./known-addresses-types";')
-lines.append('')
-lines.append('export const LABELLED_GROUPS: KnownAddressGroup[] = [')
-for (name, eid, etype, role, risk, kyc), addrs in groups.items():
-    lines.append('  {')
-    lines.append(f'    info: {{ name: {json.dumps(name)}, entityId: {json.dumps(eid)}, type: {json.dumps(etype)}, role: {json.dumps(role)}, risk: {risk}, kyc: {json.dumps(kyc)} }},')
-    lines.append('    addresses: [' + ','.join(json.dumps(a) for a in addrs) + '],')
-    lines.append('  },')
-lines.append('];')
-lines.append('')
-
-open('/dev-server/src/lib/intel/known-addresses.generated.ts', 'w').write('\n'.join(lines))
-print('addresses', len(out), 'groups', len(groups))
-print(counts.most_common(20))
+TODAY = "2026-09-11"
+OUTPUT = "/dev-server/src/lib/intel/known-addresses.generated.ts"
+SOURCES = {
+ "daws": ("dawsbot/eth-labels (Etherscan-family public tags)", "high", "https://raw.githubusercontent.com/dawsbot/eth-labels/3a9e42dd8e68c9fba78de8d1cb2c8e60ec34f73e/data/csv/accounts.csv"),
+ "sol": ("ImMike/crypto-wallet-address-labels (Solana CEX labels)", "medium", "https://raw.githubusercontent.com/ImMike/crypto-wallet-address-labels/ba96d497075fe25d98100eefba85b3e9ce7aada0/datasets/solana-wallet-and-program-labels/solana_cex_labels.csv"),
+ "multi": ("ImMike/crypto-wallet-address-labels (multi-chain labels)", "medium", "https://raw.githubusercontent.com/ImMike/crypto-wallet-address-labels/ba96d497075fe25d98100eefba85b3e9ce7aada0/datasets/multi-chain-crypto-address-labels/BTC_ETH_BCH.json"),
+ "eth": ("ImMike/crypto-wallet-address-labels (Ethereum exchange labels)", "medium", "https://raw.githubusercontent.com/ImMike/crypto-wallet-address-labels/ba96d497075fe25d98100eefba85b3e9ce7aada0/datasets/ethereum-exchange-and-dex-labels/exchange.csv"),
+}
+# canonical name: display name, risk, KYC. These are entity metadata, never address claims.
+VASP = {
+ "binance":("Binance",20,"STRONG"),"binance us":("Binance.US",22,"STRONG"),"coinbase":("Coinbase",16,"STRONG"),"coinbase prime":("Coinbase Prime",16,"STRONG"),
+ "kraken":("Kraken",18,"STRONG"),"okx":("OKX",24,"STRONG"),"okex":("OKX",24,"STRONG"),"bybit":("Bybit",28,"PARTIAL"),"htx":("HTX (Huobi)",34,"PARTIAL"),"huobi":("HTX (Huobi)",34,"PARTIAL"),
+ "gate":("Gate.io",32,"PARTIAL"),"gate.io":("Gate.io",32,"PARTIAL"),"kucoin":("KuCoin",33,"PARTIAL"),"gemini":("Gemini",15,"STRONG"),"crypto.com":("Crypto.com",20,"STRONG"),
+ "bitfinex":("Bitfinex",26,"PARTIAL"),"bitstamp":("Bitstamp",18,"STRONG"),"mexc":("MEXC",38,"PARTIAL"),"upbit":("Upbit",20,"STRONG"),"bithumb":("Bithumb",22,"STRONG"),
+ "korbit":("Korbit",22,"STRONG"),"coinone":("Coinone",24,"STRONG"),"deribit":("Deribit",30,"PARTIAL"),"bitmex":("BitMEX",32,"PARTIAL"),"bitget":("Bitget",36,"PARTIAL"),
+ "lbank":("LBank",42,"NONE"),"whitebit":("WhiteBIT",34,"PARTIAL"),"bingx":("BingX",38,"PARTIAL"),"phemex":("Phemex",38,"PARTIAL"),"xt.com":("XT.com",44,"NONE"),
+ "coinex":("CoinEx",40,"PARTIAL"),"btcturk":("BtcTurk",26,"STRONG"),"paribu":("Paribu",28,"STRONG"),"luno":("Luno",24,"STRONG"),"bitso":("Bitso",24,"STRONG"),
+ "robinhood":("Robinhood",18,"STRONG"),"revolut":("Revolut",18,"STRONG"),"nexo":("Nexo",30,"PARTIAL"),"bitrue":("Bitrue",40,"PARTIAL"),"poloniex":("Poloniex",36,"PARTIAL"),
+ "bitflyer":("bitFlyer",20,"STRONG"),"coincheck":("Coincheck",24,"STRONG"),"indodax":("Indodax",30,"PARTIAL"),"bitmart":("BitMart",42,"PARTIAL"),"digifinex":("DigiFinex",42,"PARTIAL"),
+ "hotbit":("Hotbit",46,"NONE"),"bitvavo":("Bitvavo",20,"STRONG"),"bitpanda":("Bitpanda",20,"STRONG"),"swissborg":("SwissBorg",24,"STRONG"),"okcoin":("OKCoin",26,"STRONG"),
+ "ftx":("FTX (defunct)",48,"PARTIAL"),"ftx.us":("FTX.US (defunct)",48,"PARTIAL"),"celsius":("Celsius (defunct)",46,"PARTIAL"),"celsius network":("Celsius (defunct)",46,"PARTIAL"),
+ "bittrex":("Bittrex (defunct)",36,"PARTIAL"),"hitbtc":("HitBTC",42,"PARTIAL"),"bitgo":("BitGo",20,"STRONG"),"bitkub":("Bitkub",26,"STRONG"),"bitpay":("BitPay",24,"STRONG"),
+ "paxos":("Paxos",16,"STRONG"),"ceffu":("Ceffu",20,"STRONG"),"ascendex":("AscendEX",36,"PARTIAL"),"tokocrypto":("Tokocrypto",28,"STRONG"),"coinmetro":("CoinMetro",28,"STRONG"),
+ "coinhako":("Coinhako",26,"STRONG"),"bitopro":("BitoPro",30,"PARTIAL"),"coins.ph":("Coins.ph",24,"STRONG"),"coinsquare":("Coinsquare",24,"STRONG"),"coinspot":("CoinSpot",24,"STRONG"),
+ "backpack exchange":("Backpack Exchange",30,"PARTIAL"),"circle":("Circle",12,"STRONG"),"wazirx":("WazirX (India)",30,"STRONG"),"coindcx":("CoinDCX (India)",26,"STRONG"),
+ "bitbns":("Bitbns (India)",30,"STRONG"),"zebpay":("ZebPay (India)",28,"STRONG"),"unocoin":("Unocoin (India)",28,"STRONG"),"coinswitch":("CoinSwitch (India)",28,"STRONG"),
+ "giottus":("Giottus (India)",30,"STRONG"),"mudrex":("Mudrex (India)",30,"STRONG"),"buyucoin":("BuyUcoin (India)",32,"PARTIAL"),"delta exchange":("Delta Exchange",30,"PARTIAL"),
+ "moonpay":("MoonPay",22,"STRONG"),"transak":("Transak",22,"STRONG"),"banxa":("Banxa",24,"STRONG"),"anchorage digital":("Anchorage Digital",16,"STRONG"),"copper":("Copper",20,"STRONG"),
+ "cobo":("Cobo",28,"PARTIAL"),"wintermute":("Wintermute",34,"PARTIAL"),"cumberland":("Cumberland",32,"PARTIAL"),
+}
+CHAIN_ID={"1":"Ethereum","56":"BNB Chain","137":"Polygon"}; B58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+def fetch(url): return urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Mudra-Trace-builder"}),timeout=180).read().decode("utf-8-sig")
+def b58(s):
+ n=0
+ for c in s:
+  if c not in B58:return b""
+  n=n*58+B58.index(c)
+ return b"\0"*(len(s)-len(s.lstrip("1")))+(n.to_bytes((n.bit_length()+7)//8,"big") if n else b"")
+def valid_evm(a): return bool(re.fullmatch(r"0x[0-9a-fA-F]{40}",a))
+def valid_sol(a): return 32<=len(a)<=44 and len(b58(a))==32
+def valid_btc(a):
+ if a.startswith(("1","3")):
+  raw=b58(a); return len(raw)==25 and hashlib.sha256(hashlib.sha256(raw[:-4]).digest()).digest()[:4]==raw[-4:]
+ if a.lower()!=a and a.upper()!=a:return False
+ a=a.lower()
+ if not a.startswith("bc1") or len(a)>90:return False
+ chars="qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+ try: vals=[chars.index(c) for c in a[a.rfind("1")+1:]]
+ except ValueError:return False
+ chk=1
+ for v in [3,3,0]+vals:
+  top=chk>>25;chk=((chk&0x1ffffff)<<5)^v
+  for i,g in enumerate([0x3b6a57b2,0x26508e6d,0x1ea119fa,0x3d4233dd,0x2a1462b3]):
+   if(top>>i)&1:chk^=g
+ return chk in (1,0x2bc830a3)
+def slug(s):return re.sub(r"[^a-z0-9]","",s.lower())
+def entity_key(raw):
+ s=raw.strip().lower().replace("huobi global","huobi")
+ s=re.sub(r"\s*:\s*.*$","",s);s=re.sub(r"\s+(?:deposit(?: wallet)?|dep|hot|cold|wallet|exchange|account|intermediary|funder)(?:\s+\d+)?$","",s)
+ s=re.sub(r"\s+\d+$","",s).strip(" -_")
+ for key in sorted(VASP,key=len,reverse=True):
+  if s==key or s.startswith(key+" "):return key
+ return None
+@dataclass(frozen=True)
+class Meta: chain:str;name:str;eid:str;role:str;risk:int;kyc:str;source:str;confidence:str
+records={};conflicts=[]
+def add(address,chain,raw_name,role,source_key):
+ address=address.strip();key=entity_key(raw_name)
+ valid=valid_evm(address) if chain in ("Ethereum","BNB Chain","Polygon") else valid_sol(address) if chain=="Solana" else valid_btc(address)
+ if not valid or not key:return
+ display,risk,kyc=VASP[key];source,confidence,_=SOURCES[source_key];meta=Meta(chain,display,slug(key),"deposit" if role=="deposit" else "hot",risk,kyc,source,confidence);identity=(chain,address.lower())
+ old=records.get(identity)
+ if old and (old.eid!=meta.eid or old.role!=meta.role):conflicts.append((identity,old,meta));return
+ records.setdefault(identity,meta)
+for row in csv.DictReader(io.StringIO(fetch(SOURCES["daws"][2]))):
+ chain=CHAIN_ID.get(row.get("chainId",""));label=(row.get("label") or "").lower();tag=(row.get("nameTag") or "").strip();key=entity_key(tag) or (label if label in VASP else None)
+ if not chain or not key or not (label in VASP or label in {"exchange","hot-wallet","cold-wallet","otc","fiat-gateway"}):continue
+ add(row.get("address",""),chain,key,"deposit" if re.search(r"\b(dep|deposit)\b",tag,re.I) else "hot","daws")
+for row in csv.DictReader(io.StringIO(fetch(SOURCES["sol"][2]))):
+ if (row.get("LABEL_TYPE") or "").lower()=="cex":add(row.get("ADDRESS",""),"Solana",row.get("PROJECT_NAME",""),"deposit","sol")
+multi=json.loads(fetch(SOURCES["multi"][2]))
+for sc,chain in (("BTC","Bitcoin"),("ETH","Ethereum")):
+ for address,item in multi.get(sc,{}).items():
+  name=item.get("entity") or item.get("name") or ""
+  if entity_key(name):add(address,chain,name,"hot","multi")
+for row in csv.reader(io.StringIO(fetch(SOURCES["eth"][2]))):
+ if len(row)>=2:add(row[0],"Ethereum",row[1],"hot","eth")
+groups=collections.defaultdict(list)
+for (chain,address),meta in sorted(records.items()):groups[meta].append(address)
+lines=["/* eslint-disable */","// AUTO-GENERATED — do not edit by hand.","// Pinned public VASP labels; unrelated, unnamed, generic and malformed records are excluded.",'import type { KnownAddressGroup } from "./known-addresses-types";',"","export const LABELLED_GROUPS: KnownAddressGroup[] = ["]
+for m,addresses in sorted(groups.items(),key=lambda x:(x[0].name,x[0].chain,x[0].role)):
+ info={"name":m.name,"entityId":m.eid,"type":"VASP","role":m.role,"risk":m.risk,"kyc":m.kyc,"source":m.source,"confidence":m.confidence,"dateAdded":TODAY}
+ lines += ["  {",f"    chain: {json.dumps(m.chain)},",f"    info: {json.dumps(info,separators=(',',':'))},","    addresses: "+json.dumps(addresses,separators=(',',':'))+",","  },"]
+lines += ["];"];open(OUTPUT,"w").write("\n".join(lines)+"\n")
+print(json.dumps({"addresses":len(records),"entities":len({m.name for m in records.values()}),"chains":collections.Counter(c for c,_ in records),"roles":collections.Counter(m.role for m in records.values()),"conflicts":len(conflicts)},indent=2))
