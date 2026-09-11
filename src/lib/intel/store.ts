@@ -205,7 +205,7 @@ export async function trackWallet(
   try {
     await upsertTracked(row);
   } catch {
-    /* keep tracking in this session even if the write fails */
+    toast.warning("Tracking started, but it could not be saved — it will stop when you close the app");
   }
   void sweepTracked();
 }
