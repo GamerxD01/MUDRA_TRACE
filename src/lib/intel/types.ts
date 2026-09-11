@@ -17,6 +17,7 @@ export type EntityType =
   | "Scam"
   | "Ransomware"
   | "Darknet"
+  | "Sanctioned"
   | "Unknown";
 
 export type RiskBand = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";

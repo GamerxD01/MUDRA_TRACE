@@ -205,7 +205,7 @@ export async function trackWallet(
   try {
     await upsertTracked(row);
   } catch {
-    /* keep tracking in this session even if the write fails */
+    toast.warning("Tracking started, but it could not be saved — it will stop when you close the app");
   }
   void sweepTracked();
 }
@@ -229,13 +229,17 @@ export async function sweepTracked(manual = false) {
   tracking = true;
   emit();
   let found = 0;
+  const failures: string[] = [];
 
   for (const t of targets) {
     try {
       const res = await lookupWallet({
         data: { address: t.address, chain: t.chain as LiveChain, expand: false },
       });
-      if (isLookupError(res)) continue;
+      if (isLookupError(res)) {
+        failures.push(`${t.address.slice(0, 10)}… — ${res.error}`);
+        continue;
+      }
       const p = res.primary;
       const cutoff = t.lastChecked ? Date.parse(t.lastChecked) / 1000 : 0;
       const me = t.address.toLowerCase();
@@ -288,15 +292,18 @@ export async function sweepTracked(manual = false) {
         x.caseId === t.caseId && x.address === t.address ? { ...x, lastChecked: stamp } : x,
       );
       void touchTracked(t.caseId, t.address, stamp).catch(() => undefined);
-    } catch {
-      /* a provider hiccup should not stop the sweep */
+    } catch (err) {
+      failures.push(`${t.address.slice(0, 10)}… — ${err instanceof Error ? err.message : "check failed"}`);
     }
   }
 
   lastSweep = new Date().toISOString();
   tracking = false;
   emit();
-  if (manual && !found) toast.success("Checked — no new movement");
+  if (failures.length && (manual || failures.length === targets.length)) {
+    toast.error(`Could not check ${failures.length} wallet(s)`, { description: failures[0] });
+  }
+  if (manual && !found && !failures.length) toast.success("Checked — no new movement");
 }
 
 export function setActiveCase(id: string) {
