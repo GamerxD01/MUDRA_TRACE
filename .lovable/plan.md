@@ -4,7 +4,7 @@
 Increase Mudra Trace’s reliable Indian and international VASP coverage, then refine the existing investigation workflow against the full SAHYOG problem statement without breaking working features.
 
 ## VASP data expansion
-- Build a reproducible importer for named exchanges, custodians, OTC desks, deposit wallets, and hot-wallet clusters from:
+- Internally prepare named exchanges, custodians, OTC desks, deposit wallets, and hot-wallet clusters from:
   - `dawsbot/eth-labels`
   - relevant files in `ImMike/crypto-wallet-address-labels`
   - maintained Etherscan-family label dumps, including `brianleect/etherscan-labels`
@@ -26,12 +26,12 @@ Increase Mudra Trace’s reliable Indian and international VASP coverage, then r
 
 ## Dataset safeguards
 - No guessed or fabricated addresses.
-- Every generated record retains its source and import date; source revisions are pinned for reproducibility.
+- Source and confidence stay internal to support trustworthy attribution; investigators do not need to operate an importer or review data-maintenance screens.
 - Maru92’s Bitcoin archive is external to GitHub and not available as raw GitHub CSV/JSON. Under the requested rule it will not be falsely imported. A trustworthy GitHub-hosted mirror may be used only for named exchange/custodian records, marked historical (2010–2018).
 - Existing mixer, bridge, DEX, sanctions, threat, and risk intelligence remains unchanged unless a verified bug is found.
 
 ## Verification and outputs
-- Re-runnable importer, pinned source manifest, normalized VASP data, conflict-review output, and import summary.
-- Actual new-address totals by chain and VASP type, source totals, rejected rows, and newly discovered VASP entities.
+- No new importer, conflict-review, or maintenance interface. Expanded VASP identification works automatically inside the existing investigation flow.
+- Verify actual new-address coverage by chain and newly supported VASP entities internally, then summarize the result in chat.
 - Focused checks of single-wallet analysis, nearest-VASP path evidence, bulk intake, graph, reports, alerts, and SAHYOG request preparation.
 - Document provider limitations honestly; unavailable data will never be replaced by demo or fabricated results.
