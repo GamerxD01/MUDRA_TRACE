@@ -1,4 +1,4 @@
-import type { AddressRole, KnownAddress } from "./known-addresses";
+import type { AddressRole } from "./known-addresses";
 
 export type VerdictType =
   | "VASP_DEPOSIT"
