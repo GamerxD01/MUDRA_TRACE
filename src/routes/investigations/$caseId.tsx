@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { severityBg, statusTone, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { getDraftingFloor } from "@/lib/intel/drafting-floor";
 
 export const Route = createFileRoute("/investigations/$caseId")({
   head: ({ params }) => ({
@@ -52,6 +53,11 @@ function CaseWorkspace() {
   const notes = useCaseNotes(caseId);
   const [draft, setDraft] = useState("");
   const navigate = useNavigate();
+  const floor = getDraftingFloor();
+  const candidates = c?.vaspCandidates ?? [];
+  const nearestCandidate = candidates.length
+    ? candidates.reduce((a, b) => (b.hops < a.hops ? b : a))
+    : null;
 
   useEffect(() => {
     if (c) setActiveCase(c.id);
