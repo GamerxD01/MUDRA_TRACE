@@ -513,7 +513,7 @@ function TxTable({ rows }: { rows: Transaction[] }) {
                   <Mono className="text-[0.6875rem] text-muted-foreground">{utc(t.timestamp)}</Mono>
                 </td>
                 <td className="px-4 py-2">
-                  <CopyableAddress value={t.hash} head={10} tail={6} label="Transaction hash" href={txUrl(wallet.chain, t.hash)} className="text-primary" />
+                  <CopyableAddress value={t.hash} head={10} tail={6} label="Transaction hash" href={txUrl(t.chain, t.hash)} className="text-primary" />
                 </td>
                 <td className="px-4 py-2 text-xs">{t.counterpartyLabel}</td>
                 <td className="px-4 py-2">

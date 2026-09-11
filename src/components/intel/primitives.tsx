@@ -245,7 +245,7 @@ export function CopyableAddress({
   label?: string;
 }) {
   const [copied, setCopied] = useState(false);
-  if (!value) return <Mono className={className}>—</Mono>;
+  if (!value) return <Mono className={className ?? ""}>—</Mono>;
 
   const copy = async (e: MouseEvent) => {
     e.preventDefault();
