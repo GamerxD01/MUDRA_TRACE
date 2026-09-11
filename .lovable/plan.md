@@ -40,7 +40,16 @@ Problems to address:
 
 BNB is the only chain reporting OFFLINE — the current Etherscan key's plan does not include chain 56. Add a public BNB fallback provider (public BSC RPC plus a free explorer API) so BNB traces work without a paid plan, and keep the health panel honest about which provider is serving it.
 
-## 4. Real-data audit
+## 4. Laundering typologies, high-risk alerting and nearest-VASP routing
+
+Strengthen the detection layer so it runs off real traced transfers:
+
+- **Typologies** — peel chains, layering/rapid hop chains, structuring/smurfing below thresholds, mixer entry and exit, cross-chain bridge hops, chain-hopping through swaps, dormant-then-burst activity, fan-out/fan-in consolidation, round-amount transfers, and direct exchange deposit-address funding. Each detection reports the transfers that triggered it, a confidence and a severity.
+- **Threat-ecosystem tagging** — extend the curated list with sanctioned and reported addresses for ransomware families, darknet markets, terrorism-financing designations (OFAC SDN crypto entries and comparable public listings) and known fraud/ponzi clusters. Exposure to any of these, direct or one hop away, raises risk sharply.
+- **High-risk alerts** — generate alerts automatically when a trace or a tracked-wallet sweep touches a sanctioned, ransomware, darknet, terror-financing or fraud address, crosses a mixer, or moves a large value in a short window. Alerts carry severity, the triggering evidence, the case and the address, and appear on the Alerts screen and dashboard.
+- **Nearest VASP routing** — for any unattributed wallet, walk the real transfer graph outward hop by hop and report the closest exchange/custodial address reached, the hop count, the path, the deposit address used and a confidence score, then pre-fill the SAHYOG disclosure/freeze request against that VASP.
+
+## 5. Real-data audit
 
 Sweep the app for anything still simulated or placeholder — labels, counts, sample text, fallback values — and either wire it to live data or remove it. Confirm all screens render correctly with zero cases (empty state) and with a large live trace.
 
@@ -50,4 +59,5 @@ Sweep the app for anything still simulated or placeholder — labels, counts, sa
 - A trace touching one of the newly added exchange addresses (including an Indian exchange) shows the entity name, KYC posture and risk in wallet, transactions, graph, attribution and Entity Intelligence screens.
 - Track a wallet, run a manual check, confirm no error toast, that the record persists across reload, and that a real new movement appears in activity.
 - Health panel shows every supported chain connected.
+- A wallet with mixer or sanctioned exposure raises the matching typologies and a high-risk alert; an unattributed wallet reports its nearest VASP, hop count and path, and drafts the SAHYOG request against it.
 - Browser run over dashboard, investigations, case detail, graph, entities, bulk and reports with no console errors; TypeScript and build pass.
