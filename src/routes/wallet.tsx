@@ -126,7 +126,7 @@ function WalletIntel() {
           <div className="label-xs">Candidate primary VASP</div>
           <div className="mt-1 text-xl font-semibold text-vasp">{top?.entityName ?? "None"}</div>
           <div className="mono text-xs text-muted-foreground">
-            {top ? `${top.confidence}% confidence · claim: ${top.claim.replace("_", " ")}` : "no candidate above threshold"}
+            {top ? `${top.confidence}% confidence · claim: ${(top.claim ?? "attributed_deposit").replace("_", " ")}` : "no candidate above threshold"}
           </div>
           <div className="mt-2">
             <Meter value={top?.confidence ?? 0} />
@@ -396,7 +396,7 @@ function WalletIntel() {
                   <Tag tone="info">{top.hops} HOPS</Tag>
                   <Tag tone="primary">DIRECT DEPOSIT {top.directDeposit}</Tag>
                   <Tag tone={top.claim === "attributed_deposit" ? "success" : "warning"}>
-                    {top.claim.replace("_", " ")}
+                    {(top.claim ?? "attributed_deposit").replace("_", " ")}
                   </Tag>
                   <span className="mono ml-auto text-2xl">{top.confidence}%</span>
                 </div>
@@ -453,7 +453,7 @@ function WalletIntel() {
                       <td className="px-4 py-2.5">
                         <Mono>{c.confidence}%</Mono>
                       </td>
-                      <td className="px-4 py-2.5 text-xs">{c.claim.replace("_", " ")}</td>
+                      <td className="px-4 py-2.5 text-xs">{(c.claim ?? "attributed_deposit").replace("_", " ")}</td>
                     </tr>
                   ))}
                 </tbody>
