@@ -229,8 +229,107 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
     });
   }
 
+  // Threat-ecosystem exposure (OFAC SDN, ransomware, darknet, terror financing, fraud)
+  const threats = new Map<ThreatCategory, Counterparty[]>();
+  for (const c of cps) {
+    const t = threatOf(c.known);
+    if (!t || t === "mixer") continue;
+    const list = threats.get(t) ?? [];
+    list.push(c);
+    threats.set(t, list);
+  }
+  for (const [cat, list] of threats) {
+    const usd = list.reduce((s, c) => s + c.usd, 0);
+    out.push({
+      id: `threat-${cat}`,
+      name: THREAT_LABEL[cat],
+      confidence: 99,
+      severity: "CRITICAL",
+      evidence: `Direct transfers with ${list
+        .map((c) => c.known!.name)
+        .slice(0, 3)
+        .join(", ")} totalling ${fmtUsd(usd)}`,
+      detail:
+        "The subject wallet transacted directly with an address listed on the OFAC SDN publication for this ecosystem.",
+    });
+  }
+
+  // Peel chain: repeated outbound pairs where a large remainder returns to a fresh wallet
+  let peel = 0;
+  for (const o of outgoing) {
+    const usd = usdOf(o, p);
+    if (usd <= 0) continue;
+    const sibling = outgoing.find(
+      (x) => x !== o && Math.abs(x.ts - o.ts) <= 600 && usdOf(x, p) > usd * 4,
+    );
+    if (sibling && !lookupKnown(sibling.to)) peel += 1;
+  }
+  if (peel >= 3) {
+    out.push({
+      id: "peel",
+      name: "Peel Chain",
+      confidence: Math.min(92, 55 + peel * 4),
+      severity: "HIGH",
+      evidence: `${peel} small payouts paired with a large remainder moved to a fresh wallet`,
+      detail: "Value is peeled off in small amounts while the bulk hops onward, a standard laundering chain.",
+    });
+  }
+
+  // Fan-out / fan-in consolidation
+  const inCps = cps.filter((c) => c.inUsd > 0).length;
+  if (inCps >= 15 && outCps <= 3) {
+    out.push({
+      id: "fanin",
+      name: "Fan-In Consolidation",
+      confidence: Math.min(93, 55 + inCps),
+      severity: "HIGH",
+      evidence: `${inCps} funding wallets consolidating into ${outCps} destination(s)`,
+      detail: "Many sources pay into this wallet and the value leaves through very few routes — a collector wallet.",
+    });
+  }
+  if (outCps >= 15 && inCps <= 3) {
+    out.push({
+      id: "fanout",
+      name: "Fan-Out Distribution",
+      confidence: Math.min(93, 55 + outCps),
+      severity: "HIGH",
+      evidence: `${outCps} destination wallets funded from ${inCps} source(s)`,
+      detail: "Value received from very few sources is dispersed widely, consistent with a distribution hop.",
+    });
+  }
+
+  // Round-amount transfers
+  const round = outgoing.filter((t) => {
+    const u = usdOf(t, p);
+    return u >= 1000 && Math.abs(u % 1000) < 1;
+  }).length;
+  if (round >= 4) {
+    out.push({
+      id: "round",
+      name: "Round-Amount Transfers",
+      confidence: 72,
+      severity: "LOW",
+      evidence: `${round} outbound transfers at exact round values`,
+      detail: "Repeated round-number amounts suggest scripted movement rather than organic payments.",
+    });
+  }
+
+  // Chain hopping through no-KYC swap / DEX services
+  const swaps = cps.filter((c) => c.known?.role === "defi" || c.known?.role === "mixer");
+  if (swaps.length >= 2 && bridges.length) {
+    out.push({
+      id: "chainhop",
+      name: "Chain Hopping",
+      confidence: 84,
+      severity: "HIGH",
+      evidence: `Swap services (${swaps.length}) combined with bridge transfers`,
+      detail: "Assets are converted and moved across chains, breaking single-chain traceability.",
+    });
+  }
+
   return out;
 }
+
 
 /* ------------------------------------------------------------------ */
 /* Risk                                                                */
