@@ -229,13 +229,17 @@ export async function sweepTracked(manual = false) {
   tracking = true;
   emit();
   let found = 0;
+  const failures: string[] = [];
 
   for (const t of targets) {
     try {
       const res = await lookupWallet({
         data: { address: t.address, chain: t.chain as LiveChain, expand: false },
       });
-      if (isLookupError(res)) continue;
+      if (isLookupError(res)) {
+        failures.push(`${t.address.slice(0, 10)}… — ${res.error}`);
+        continue;
+      }
       const p = res.primary;
       const cutoff = t.lastChecked ? Date.parse(t.lastChecked) / 1000 : 0;
       const me = t.address.toLowerCase();
