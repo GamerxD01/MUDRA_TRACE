@@ -184,7 +184,7 @@ function Reports() {
                       ["Confidence", `${top.confidence}%`],
                       ["Hop distance", `${top.hops}`],
                       ["Direct deposit", top.directDeposit],
-                      ["Claim", top.claim.replace("_", " ")],
+                      ["Claim", (top.claim ?? "interacts_with").replace("_", " ")],
                       ["Deposit address", top.depositAddress],
                     ]}
                   />

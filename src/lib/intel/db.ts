@@ -129,10 +129,46 @@ export async function loadCases(limit = 25): Promise<BuiltLiveCase[]> {
   );
 
   return rows.map((row, i) => {
-    const payload = row.payload as CasePayload;
+    const payload = normaliseCasePayload(row.payload as CasePayload);
     return { ...payload, transactions: samples[i] ?? [] };
   });
 }
+
+/**
+ * Cases saved before verdict scoring and candidate ranking existed lack those
+ * fields. Fill safe defaults on read so no screen has to defend itself.
+ */
+export function normaliseCasePayload(payload: CasePayload): CasePayload {
+  const inv = (payload?.investigation ?? {}) as Investigation;
+  const graph = inv.graph ?? { nodes: [], edges: [] };
+  const investigation: Investigation = {
+    ...inv,
+    notes: inv.notes ?? [],
+    typologies: inv.typologies ?? [],
+    timeline: inv.timeline ?? [],
+    crossChain: inv.crossChain ?? [],
+    graph: { ...graph, nodes: graph.nodes ?? [], edges: graph.edges ?? [] },
+    riskProfile: {
+      ...(inv.riskProfile ?? ({} as Investigation["riskProfile"])),
+      categories: inv.riskProfile?.categories ?? [],
+    },
+    attributions: (inv.attributions ?? []).map((a) => ({
+      ...a,
+      evidence: a.evidence ?? [],
+      claim: a.claim ?? "interacts_with",
+    })),
+    vaspCandidates: (inv.vaspCandidates ?? []).map((c) => ({
+      ...c,
+      claim: c.claim ?? "interacts_with",
+    })),
+    verdictType: inv.verdictType ?? "INSUFFICIENT_EVIDENCE",
+    verdictReason:
+      inv.verdictReason ??
+      "This case was traced before verdict scoring was introduced; re-run the trace for a governed verdict.",
+  };
+  return { ...payload, investigation };
+}
+
 
 export interface TxQuery {
   caseId: string;
