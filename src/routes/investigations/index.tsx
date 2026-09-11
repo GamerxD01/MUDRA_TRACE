@@ -4,7 +4,7 @@ import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
 import { clearWorkspace, removeLiveCase, setActiveCase, useCases } from "@/lib/intel/store";
-import { Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
+import { CopyableAddress, Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
 import { EmptyState } from "@/components/intel/EmptyState";
 import { statusTone, usd, utc } from "@/lib/intel/format";
@@ -143,7 +143,7 @@ function Investigations() {
                   </td>
                   <td className="max-w-[220px] truncate px-4 py-3 text-xs">{c.name}</td>
                   <td className="px-4 py-3">
-                    <Mono className="text-muted-foreground">{shortAddr(c.primaryWallet, 10, 6)}</Mono>
+                    <CopyableAddress value={c.primaryWallet} head={10} tail={6} className="text-muted-foreground" />
                   </td>
                   <td className="px-4 py-3 text-xs">{c.chainPath ?? c.chain}</td>
                   <td className="px-4 py-3">

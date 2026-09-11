@@ -1,5 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { shortAddr } from "@/lib/intel/data";
 import { riskBg, riskBand } from "@/lib/intel/format";
 
 export function Panel({
@@ -221,5 +224,84 @@ export function RiskGauge({ score }: { score: number }) {
         <div className="label-xs mt-1">{band} RISK</div>
       </div>
     </div>
+  );
+}
+
+export function CopyableAddress({
+  value,
+  head = 10,
+  tail = 6,
+  className,
+  href,
+  label,
+}: {
+  value: string;
+  head?: number;
+  tail?: number;
+  className?: string;
+  /** Optional explorer link for the value. */
+  href?: string;
+  /** Accessible noun used in the copy confirmation. */
+  label?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  if (!value) return <Mono className={className ?? ""}>—</Mono>;
+
+  const copy = async (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      const el = document.createElement("textarea");
+      el.value = value;
+      el.style.position = "fixed";
+      el.style.opacity = "0";
+      document.body.appendChild(el);
+      el.select();
+      try {
+        document.execCommand("copy");
+      } catch {
+        toast.error("Could not copy — select the text manually");
+        document.body.removeChild(el);
+        return;
+      }
+      document.body.removeChild(el);
+    }
+    setCopied(true);
+    toast.success(`${label ?? "Address"} copied`);
+    window.setTimeout(() => setCopied(false), 1400);
+  };
+
+  return (
+    <span className="inline-flex max-w-full items-center gap-1 align-middle">
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer noopener"
+          title={value}
+          onClick={(e) => e.stopPropagation()}
+          className="min-w-0"
+        >
+          <Mono className={cn("select-all break-all hover:underline", className)}>
+            {shortAddr(value, head, tail)}
+          </Mono>
+        </a>
+      ) : (
+        <Mono className={cn("select-all break-all", className)} >
+          <span title={value}>{shortAddr(value, head, tail)}</span>
+        </Mono>
+      )}
+      <button
+        type="button"
+        onClick={copy}
+        title={`Copy ${value}`}
+        aria-label={`Copy ${label ?? "address"} ${value}`}
+        className="shrink-0 rounded-sm border border-border p-0.5 text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+      >
+        {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+      </button>
+    </span>
   );
 }

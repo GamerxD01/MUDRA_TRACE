@@ -10,7 +10,7 @@ import {
 } from "@/lib/intel/store";
 import type { Investigation } from "@/lib/intel/types";
 import { isLiveChain } from "@/lib/intel/live/types";
-import { Mono, Panel } from "@/components/intel/primitives";
+import { CopyableAddress, Mono, Panel } from "@/components/intel/primitives";
 import { shortAddr } from "@/lib/intel/data";
 import { usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
@@ -81,7 +81,7 @@ export function WalletTracking({ c }: { c: Investigation }) {
               return (
                 <tr key={w.address} className="border-b border-border/50 last:border-0">
                   <td className="px-4 py-2.5">
-                    <Mono className="text-muted-foreground">{shortAddr(w.address, 12, 8)}</Mono>
+                    <CopyableAddress value={w.address} head={12} tail={8} className="text-muted-foreground" />
                   </td>
                   <td className="max-w-[220px] truncate px-4 py-2.5 text-xs">{w.label}</td>
                   <td className="px-4 py-2.5">
@@ -144,8 +144,14 @@ export function WalletTracking({ c }: { c: Investigation }) {
                     {usd(a.usd)}
                   </div>
                   <div className="mono truncate text-[0.6875rem] text-muted-foreground">
-                    {a.direction === "IN" ? "from" : "to"} {shortAddr(a.counterparty, 10, 6)} ·{" "}
-                    {utc(a.time)}
+                    {a.direction === "IN" ? "from" : "to"}{" "}
+                    <CopyableAddress
+                      value={a.counterparty}
+                      head={10}
+                      tail={6}
+                      className="text-[0.6875rem] text-muted-foreground"
+                    />{" "}
+                    · {utc(a.time)}
                   </div>
                 </div>
               </li>
