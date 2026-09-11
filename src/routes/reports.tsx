@@ -175,24 +175,26 @@ function Reports() {
               </ul>
             </Section>
 
-            <Section title="6. VASP attribution">
+            <Section title="6. Primary respondent VASP">
               {top ? (
                 <>
                   <Table
                     rows={[
-                      ["Recommended VASP", top.entityName],
+                      ["Primary respondent VASP", top.entityName],
                       ["Confidence", `${top.confidence}%`],
                       ["Hop distance", `${top.hops}`],
                       ["Direct deposit", top.directDeposit],
+                      ["Claim", top.claim.replace("_", " ")],
                       ["Deposit address", top.depositAddress],
                     ]}
                   />
                   <p className="mt-2 text-muted-foreground">{top.narrative}</p>
                 </>
               ) : (
-                <p className="text-muted-foreground">No attribution above threshold.</p>
+                <p className="text-muted-foreground">No candidate VASP exceeded the attribution threshold.</p>
               )}
             </Section>
+
 
             <Section title="7. Risk assessment">
               <Table rows={c.riskProfile.categories.map((x) => [x.name, String(x.score)])} />
