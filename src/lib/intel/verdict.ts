@@ -125,8 +125,10 @@ export function computeVerdict({
   };
 }
 
-export function verdictLabel(v: VerdictType): string {
+export function verdictLabel(v: VerdictType | undefined): string {
   switch (v) {
+    case undefined:
+      return "Not assessed";
     case "VASP_DEPOSIT":
       return "VASP deposit route identified";
     case "ISSUER_REACHABLE":

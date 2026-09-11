@@ -250,7 +250,7 @@ export async function generateReportPdf(
         ["Confidence", `${top.confidence}%`],
         ["Hop distance", String(top.hops)],
         ["Direct deposit", top.directDeposit],
-        ["Claim", top.claim.replace("_", " ")],
+        ["Claim", (top.claim ?? "interacts_with").replace("_", " ")],
         ["Deposit address", top.depositAddress],
       ],
       c.id,
