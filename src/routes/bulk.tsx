@@ -29,7 +29,7 @@ function BulkPage() {
       <PageHeader
         eyebrow="Intake"
         title="Bulk Wallet Intake"
-        description="Paste or upload a list of suspect wallet addresses from an FIR annexure, seizure memo or exchange response. Each address is traced against live chain data and opened as its own case in the shared workspace."
+        description="Paste or upload a list of suspect wallet addresses from an FIR annexure, seizure memo or exchange response. Each address is traced against live chain data and opened as its own case."
       />
       <BulkIntake />
     </>

@@ -154,7 +154,7 @@ function Explorer() {
       <PageHeader
         eyebrow={`${activeCase.id} · ${activeCase.chain}`}
         title="Transaction Explorer"
-        description="Live transfers retrieved from the chain and indexed in the shared case database. Search, sort and paging run on the database, so full-volume ledgers stay fast."
+        description="Live transfers retrieved from the chain and indexed in the case database. Search, sort and paging run on the database, so full-volume ledgers stay fast."
         actions={
           <button
             onClick={() => void exportCsv()}

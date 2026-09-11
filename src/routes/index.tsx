@@ -84,7 +84,7 @@ function CommandCenter() {
       {scale ? (
         <div className="grid grid-cols-2 gap-2 rounded-sm border border-border bg-surface/60 p-3 md:grid-cols-5">
           {[
-            ["Shared cases", scale.cases.toLocaleString()],
+            ["Saved cases", scale.cases.toLocaleString()],
             ["Indexed transfers", scale.transactions.toLocaleString()],
             ["Traced value", usdFmt(scale.total_usd)],
             ["Counterparties", scale.counterparties.toLocaleString()],
