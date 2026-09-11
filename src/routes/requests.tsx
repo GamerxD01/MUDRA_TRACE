@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { utc, usd } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import { canDraftRequest, verdictLabel } from "@/lib/intel/verdict";
-import { getDraftingFloor } from "@/lib/intel/measurement/settings";
+import { getDraftingFloor } from "@/lib/intel/drafting-floor";
 
 
 export const Route = createFileRoute("/requests")({

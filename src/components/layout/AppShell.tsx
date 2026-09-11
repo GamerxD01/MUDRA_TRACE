@@ -61,7 +61,6 @@ const NAV = [
     items: [
       { to: "/reports", label: "Reports", icon: FileText },
       { to: "/requests", label: "VASP Requests", icon: Activity },
-      { to: "/measurement", label: "Measurement", icon: Ruler },
       { to: "/integrations", label: "API / Integrations", icon: Plug },
       { to: "/settings", label: "System Settings", icon: Settings },
     ],

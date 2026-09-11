@@ -20,7 +20,7 @@ import { EmptyState } from "@/components/intel/EmptyState";
 import { amount, severityBg, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import { verdictLabel, canDraftRequest } from "@/lib/intel/verdict";
-import { getDraftingFloor } from "@/lib/intel/measurement/settings";
+import { getDraftingFloor } from "@/lib/intel/drafting-floor";
 
 
 export const Route = createFileRoute("/wallet")({
