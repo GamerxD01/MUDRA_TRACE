@@ -530,8 +530,10 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     const known = counterparty.known!;
     const share = Math.min(100, Math.round((counterparty.usd / totalOut) * 100));
     const sourceConfidence = known.confidence === "high" ? 2 : known.confidence === "medium" ? 1 : 0;
-    const directionBonus = counterparty.outUsd > 0 ? 1 : 0;
+    const outbound = counterparty.outUsd > 0;
+    const directionBonus = outbound ? 1 : 0;
     const evidenceQuality = sourceConfidence + directionBonus + (counterparty.txCount > 1 ? 1 : 0);
+    const custodial = known.role === "hot" || known.role === "deposit";
     return {
       entityName: known.name,
       depositAddress: counterparty.address,
@@ -540,13 +542,16 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       evidenceQuality,
       confidence: 0,
       claim: hops === 1 && known.role === "deposit" ? "attributed_deposit" : "interacts_with",
+      direction: outbound ? "outbound" : "inbound",
+      role: known.role,
+      servable: outbound && custodial,
     };
   }
 
   function scoreCandidate(c: VaspCandidate) {
-    // Nearest-VASP ranking: prefer shorter hops, then higher evidence quality,
-    // then larger value share. This score is used only for ordering.
-    return -c.hops * 1000 + c.evidenceQuality * 100 + c.share;
+    // Nearest-VASP ranking: a servable (outbound, custodial) contact always
+    // outranks context-only ones, then shorter hops, evidence quality and share.
+    return (c.servable ? 10000 : 0) - c.hops * 1000 + c.evidenceQuality * 100 + c.share;
   }
 
   function candidateConfidence(c: VaspCandidate, rank: number): number {
@@ -575,15 +580,24 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     vaspCandidates.push(candidateFrom(directVasp, 1));
   }
 
+  const SERVICE_ROLES = ["hot", "deposit", "bridge", "swap", "otc"];
+
   let h2 = 0;
   for (const hop of trace.hops) {
     const parentId = idFor.get(hop.address.toLowerCase());
     if (!parentId) continue;
     const hopCps = aggregate(hop.payload)
-      .filter((c) => c.outUsd > 0 && c.known && (c.known.role === "hot" || c.known.role === "deposit"))
+      .filter((c) => c.outUsd > 0 && c.known && SERVICE_ROLES.includes(c.known.role))
       .sort((a, b) => {
+        const custodial = (x: Counterparty) =>
+          x.known?.role === "hot" || x.known?.role === "deposit" ? 1 : 0;
         const confidence = (x: Counterparty) => x.known?.confidence === "high" ? 2 : 1;
-        return confidence(b) - confidence(a) || b.outUsd - a.outUsd || b.txCount - a.txCount;
+        return (
+          custodial(b) - custodial(a) ||
+          confidence(b) - confidence(a) ||
+          b.outUsd - a.outUsd ||
+          b.txCount - a.txCount
+        );
       });
     for (const c of hopCps.slice(0, 2)) {
       const id = `n2_${h2++}`;
@@ -609,7 +623,8 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
         risk: c.risk,
       });
       vaspCandidates.push(candidateFrom(c, 2, parentId));
-      if (!vaspNodeId || (vaspHops > 1 && c.usd > vaspUsd)) {
+      const custodial = c.known!.role === "hot" || c.known!.role === "deposit";
+      if (custodial && (!vaspNodeId || (vaspHops > 1 && c.usd > vaspUsd))) {
         if (!directVasp) {
           vaspNodeId = id;
           vaspVia = parentId;
@@ -624,10 +639,27 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     }
   }
 
+  // Context-only contacts at hop 1: known services the subject touched that
+  // cannot ground a request — inbound-only exchange contacts, bridges, swap
+  // routers and OTC desks. They are recorded so the analyst can see how close
+  // the wallet sits to a service, never as grounds for a drafted request.
+  const already = new Set(vaspCandidates.map((c) => c.depositAddress.toLowerCase()));
+  for (const c of hop1) {
+    if (!c.known || !SERVICE_ROLES.includes(c.known.role)) continue;
+    if (already.has(c.address.toLowerCase())) continue;
+    already.add(c.address.toLowerCase());
+    vaspCandidates.push(candidateFrom(c, 1));
+  }
+
   vaspCandidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
   for (const [i, c] of vaspCandidates.entries()) {
     c.confidence = candidateConfidence(c, i);
   }
+
+  const nearest = vaspCandidates.length
+    ? vaspCandidates.reduce((a, b) => (b.hops < a.hops ? b : a))
+    : null;
+
 
 
 
@@ -755,7 +787,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     txCount: p.transfers.length,
     counterparties: cps.length,
     riskScore: riskProfile.score,
-    vaspProximityHops: vaspName ? vaspHops : null,
+    vaspProximityHops: vaspName ? vaspHops : (nearest?.hops ?? null),
     attributionConfidence: attributions[0]?.confidence ?? null,
     entityId: "live",
   };

@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { severityBg, statusTone, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { getDraftingFloor } from "@/lib/intel/drafting-floor";
 
 export const Route = createFileRoute("/investigations/$caseId")({
   head: ({ params }) => ({
@@ -52,6 +53,11 @@ function CaseWorkspace() {
   const notes = useCaseNotes(caseId);
   const [draft, setDraft] = useState("");
   const navigate = useNavigate();
+  const floor = getDraftingFloor();
+  const candidates = c?.vaspCandidates ?? [];
+  const nearestCandidate = candidates.length
+    ? candidates.reduce((a, b) => (b.hops < a.hops ? b : a))
+    : null;
 
   useEffect(() => {
     if (c) setActiveCase(c.id);
@@ -144,10 +150,18 @@ function CaseWorkspace() {
           </div>
         </Panel>
         <Panel bodyClassName="p-3">
-          <div className="label-xs">Attributed VASP</div>
-          <div className="mt-1 text-lg font-semibold text-vasp">{c.vasp ?? "Unattributed"}</div>
+          <div className="label-xs">Nearest VASP</div>
+          <div className="mt-1 text-lg font-semibold text-vasp">
+            {c.vasp ?? nearestCandidate?.entityName ?? "None reached"}
+          </div>
           <div className="mono text-xs text-muted-foreground">
-            {c.confidence ? `${c.confidence}% confidence` : "below threshold"}
+            {c.confidence
+              ? `${c.confidence}% confidence${c.confidence < floor ? " · below drafting floor" : ""}${
+                  nearestCandidate ? ` · ${nearestCandidate.hops} hop${nearestCandidate.hops > 1 ? "s" : ""}` : ""
+                }`
+              : nearestCandidate
+                ? `${nearestCandidate.hops} hop${nearestCandidate.hops > 1 ? "s" : ""} · ${nearestCandidate.share}% of traced value · context only`
+                : "No exchange reached in traced path"}
           </div>
         </Panel>
         <Panel bodyClassName="p-3">

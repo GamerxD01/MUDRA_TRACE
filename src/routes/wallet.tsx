@@ -53,6 +53,10 @@ function WalletIntel() {
   const outgoing = txs.filter((t) => t.direction === "OUT");
   const top = activeCase?.attributions?.[0];
   const vaspCandidates = activeCase?.vaspCandidates ?? [];
+  const nearestCandidate = vaspCandidates.length
+    ? vaspCandidates.reduce((a, b) => (b.hops < a.hops ? b : a))
+    : null;
+  const hopDistance = wallet?.vaspProximityHops ?? nearestCandidate?.hops ?? null;
   const floor = getDraftingFloor();
   const draftable = activeCase
     ? canDraftRequest(
@@ -124,21 +128,33 @@ function WalletIntel() {
         </Panel>
         <Panel bodyClassName="p-3">
           <div className="label-xs">Candidate primary VASP</div>
-          <div className="mt-1 text-xl font-semibold text-vasp">{top?.entityName ?? "None"}</div>
+          <div className="mt-1 text-xl font-semibold text-vasp">
+            {top?.entityName ?? nearestCandidate?.entityName ?? "None"}
+          </div>
           <div className="mono text-xs text-muted-foreground">
-            {top ? `${top.confidence}% confidence · claim: ${(top.claim ?? "attributed_deposit").replace("_", " ")}` : "no candidate above threshold"}
+            {top
+              ? `${top.confidence}% confidence · claim: ${(top.claim ?? "attributed_deposit").replace("_", " ")}`
+              : nearestCandidate
+                ? `${nearestCandidate.confidence}% confidence · context only (${nearestCandidate.direction ?? "outbound"} ${nearestCandidate.role ?? "service"})`
+                : "No exchange reached in traced path"}
           </div>
           <div className="mt-2">
-            <Meter value={top?.confidence ?? 0} />
+            <Meter value={top?.confidence ?? nearestCandidate?.confidence ?? 0} />
           </div>
         </Panel>
         <Panel bodyClassName="p-3">
-          <div className="label-xs">Distance to VASP</div>
+          <div className="label-xs">Distance to nearest VASP</div>
           <div className="mono mt-1 text-xl font-semibold">
-            {wallet.vaspProximityHops ?? "—"} HOPS
+            {hopDistance === null ? "Not reached" : hopDistance === 1 ? "1 HOP" : `${hopDistance} HOPS`}
           </div>
           <div className="text-xs text-muted-foreground">
-            Direct deposit: {top?.directDeposit ?? "NO"}
+            {hopDistance === null
+              ? "No known exchange within traced depth"
+              : hopDistance === 1
+                ? top?.directDeposit === "YES"
+                  ? "Direct transfer to a tagged service address"
+                  : "Direct contact with a tagged service address"
+                : `Via ${hopDistance - 1} intermediary wallet${hopDistance > 2 ? "s" : ""}`}
           </div>
         </Panel>
         <Panel bodyClassName="p-3">
