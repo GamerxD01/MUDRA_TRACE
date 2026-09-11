@@ -112,6 +112,34 @@ add(["TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"], {
   kyc: "STRONG",
 }, "Tron");
 
+/* Cross-chain swap routers — non-custodial; distinguished from bridges in graph/typology. */
+add(["0x2d2c1a9bC56Cd65146FEf2BF7b32A7eF3aE0D2c2"], {
+  name: "THORChain Router",
+  entityId: "thorchain",
+  type: "Bridge",
+  role: "swap",
+  risk: 55,
+  kyc: "NONE",
+}, "Ethereum");
+
+add(["0x1231DEB6f5749EF6cE6943a275A1D3E6236bF3d5"], {
+  name: "LI.FI / LI.FI Diamond",
+  entityId: "lifi",
+  type: "Bridge",
+  role: "swap",
+  risk: 48,
+  kyc: "NONE",
+}, "Ethereum");
+
+add(["0x4A9194F466dF752e6FB2ae4D15cd4F4aE51281c8"], {
+  name: "Socket / Bungee",
+  entityId: "socket",
+  type: "Bridge",
+  role: "swap",
+  risk: 50,
+  kyc: "NONE",
+}, "Ethereum");
+
 export const KNOWN_ADDRESSES = RAW;
 
 export function lookupKnown(address: string, chain?: Chain): KnownAddress | undefined {
@@ -124,8 +152,15 @@ export const KNOWN_ADDRESS_COUNT = Object.keys(RAW).length + Object.keys(CHAIN_R
 /** Roles that represent a lawful-disclosure route (a real service holding KYC). */
 export const VASP_ROLES: AddressRole[] = ["hot", "deposit", "otc"];
 
+/** Roles that move value across chains without a single KYC counterparty. */
+export const CROSS_CHAIN_ROLES: AddressRole[] = ["bridge", "swap"];
+
 export function isVaspRole(role: AddressRole | undefined): boolean {
   return !!role && VASP_ROLES.includes(role);
+}
+
+export function isCrossChainRole(role: AddressRole | undefined): boolean {
+  return !!role && CROSS_CHAIN_ROLES.includes(role);
 }
 
 /** Threat-ecosystem classification used for high-risk alerting. */

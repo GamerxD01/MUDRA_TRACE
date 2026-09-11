@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Copy, FileDown, Snowflake, Send } from "lucide-react";
+import { Copy, FileDown, Snowflake, Send, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import {
   createRequest,
@@ -19,6 +19,9 @@ import { EmptyState } from "@/components/intel/EmptyState";
 import { Button } from "@/components/ui/button";
 import { utc, usd } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
+import { canDraftRequest, verdictLabel } from "@/lib/intel/verdict";
+import { getDraftingFloor } from "@/lib/intel/measurement/settings";
+
 
 export const Route = createFileRoute("/requests")({
   head: () => ({
@@ -44,7 +47,21 @@ function Requests() {
   const submit = useServerFn(submitToSahyog);
 
   const top = c?.attributions[0];
+  const floor = getDraftingFloor();
+  const draftable =
+    !!c &&
+    canDraftRequest(
+      {
+        type: c.verdictType,
+        confidenceCap: c.confidence ?? 0,
+        gate: null,
+        reason: c.verdictReason,
+        label: verdictLabel(c.verdictType),
+      },
+      floor,
+    );
   const [kind, setKind] = useState<"DISCLOSURE" | "FREEZE">("DISCLOSURE");
+
   const [reason, setReason] = useState("");
   const [legal, setLegal] = useState("Sec. 94 BNSS 2023 r/w Sec. 91 IT Act 2000");
   const [requested, setRequested] = useState(
@@ -80,14 +97,16 @@ Blockchain: ${c.chainPath ?? c.chain}
 Transaction Hashes:
 ${hashes.map((h) => `  - ${h}`).join("\n")}
 Traced Value: ${usd(c.amountUsd)}
-VASP: ${top?.entityName ?? "—"} (deposit address ${top?.depositAddress ?? "—"})
+Primary Respondent VASP: ${top?.entityName ?? "—"} (deposit address ${top?.depositAddress ?? "—"})
 Attribution Confidence: ${top ? `${top.confidence}% (Mudra Trace estimate)` : "—"}
+Verdict: ${verdictLabel(c.verdictType)} — ${c.verdictReason}
 Reason for Request: ${reasonText}
 Legal Reference: ${legal}
 Requested Information: ${requested}
-Requested Action: ${kind === "FREEZE" ? "Immediately freeze the identified account and preserve balances pending judicial order." : "Disclose the requested subscriber and transaction records within statutory timelines."}
+Requested Action: ${kind === "FREEZE" ? "Preserve records and any remaining balance associated with the identified account pending judicial order." : "Disclose the requested subscriber and transaction records within statutory timelines."}
 Officer: ${c.investigator}
 Date: ${utc(new Date().toISOString())}`;
+
 
   const packetFor = (requestId: string) => ({
     requestId,
@@ -171,12 +190,23 @@ Date: ${utc(new Date().toISOString())}`;
       <Panel title="Recommended action">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="label-xs">Recommended VASP</div>
+            <div className="label-xs">Primary respondent VASP</div>
             <div className="text-2xl font-semibold text-vasp">{top?.entityName ?? "Unattributed"}</div>
             <Mono className="text-xs text-muted-foreground">
               confidence {top ? `${top.confidence}%` : "—"} ·{" "}
-              {top?.evidence.filter((e) => e.matched).length ?? 0} indicators · {top?.hops ?? "—"} hops
+              {top?.evidence.filter((e) => e.matched).length ?? 0} indicators · {top?.hops ?? "—"} hops ·{" "}
+              {verdictLabel(c.verdictType)}
             </Mono>
+            {!draftable ? (
+              <div className="mt-2 flex items-center gap-1.5 text-[0.6875rem] text-high">
+                <AlertTriangle className="size-3.5" />
+                {c.verdictType === "NO_SERVABLE_ENDPOINT"
+                  ? "No serviceable VASP endpoint — request is export only."
+                  : c.confidence && c.confidence < floor
+                    ? `Confidence below drafting floor (${floor}%) — request is export only.`
+                    : "Verdict blocks SAHYOG drafting — request is export only."}
+              </div>
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -190,11 +220,12 @@ Date: ${utc(new Date().toISOString())}`;
               onClick={() => setKind("FREEZE")}
               className={cn("h-9 gap-2 text-[0.6875rem] tracking-wider", kind === "FREEZE" && "border-primary/50 text-primary")}
             >
-              <Snowflake className="size-3.5" /> FREEZE REQUEST
+              <Snowflake className="size-3.5" /> PRESERVATION REQUEST
             </Button>
           </div>
         </div>
       </Panel>
+
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel title="Request fields" bodyClassName="space-y-3">
@@ -238,14 +269,16 @@ Date: ${utc(new Date().toISOString())}`;
             <Button variant="outline" onClick={saveDraft} className="h-8 text-[0.6875rem] tracking-wider">
               SAVE DRAFT
             </Button>
-            <Button onClick={send} disabled={sending} className="h-8 text-[0.6875rem] tracking-wider">
-              {sending ? "SENDING…" : "SUBMIT VIA SAHYOG"}
+            <Button onClick={send} disabled={sending || !draftable} className="h-8 text-[0.6875rem] tracking-wider">
+              {sending ? "SENDING…" : draftable ? "SUBMIT VIA SAHYOG" : "EXPORT ONLY"}
             </Button>
           </div>
           <p className="text-[0.6875rem] text-muted-foreground">
-            Submission posts the packet to the SAHYOG endpoint configured for this deployment. If no
-            endpoint is configured, the packet stays a draft and can be downloaded for manual upload.
+            SAHYOG submission is only enabled when the verdict is a reachable VASP deposit route and the
+            actionable confidence meets the drafting floor ({floor}%). Below-floor or non-VASP cases can be
+            exported as drafts for manual review. Nothing here implies a freeze has happened.
           </p>
+
         </Panel>
 
         <Panel title="Request preview" action={<Tag tone="primary">{kind}</Tag>} bodyClassName="p-0">

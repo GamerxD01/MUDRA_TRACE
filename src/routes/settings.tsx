@@ -1,9 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { KeyValue, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+
+const FLOOR_KEY = "mudra-attribution-floor";
+
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -22,13 +25,22 @@ export const Route = createFileRoute("/settings")({
 });
 
 function SettingsPage() {
-  const [threshold, setThreshold] = useState(65);
+  const [draftingFloor, setDraftingFloor] = useState(() => {
+    if (typeof window === "undefined") return 60;
+    const v = window.localStorage.getItem(FLOOR_KEY);
+    return v ? Math.min(95, Math.max(30, Number(v) || 60)) : 60;
+  });
   const [maxHops, setMaxHops] = useState(5);
   const [mixerAlert, setMixerAlert] = useState(true);
   const [crossChainAlert, setCrossChainAlert] = useState(true);
   const [largeTransfer, setLargeTransfer] = useState(100000);
 
+  useEffect(() => {
+    window.localStorage.setItem(FLOOR_KEY, String(draftingFloor));
+  }, [draftingFloor]);
+
   return (
+
     <>
       <PageHeader
         eyebrow="Administration"
@@ -49,17 +61,21 @@ function SettingsPage() {
           <div>
             <div className="flex justify-between text-xs">
               <span className="text-muted-foreground">Minimum confidence to report</span>
-              <span className="mono">{threshold}%</span>
+              <span className="mono">{draftingFloor}%</span>
             </div>
             <input
               type="range"
               min={30}
               max={95}
-              value={threshold}
-              onChange={(e) => setThreshold(Number(e.target.value))}
+              value={draftingFloor}
+              onChange={(e) => setDraftingFloor(Number(e.target.value))}
               className="mt-2 w-full accent-[var(--primary)]"
             />
+            <p className="mt-1.5 text-[0.6875rem] text-muted-foreground">
+              Also used as the SAHYOG request drafting floor. Verdicts that fall below this floor are export-only.
+            </p>
           </div>
+
           <div>
             <div className="flex justify-between text-xs">
               <span className="text-muted-foreground">Maximum trace depth</span>

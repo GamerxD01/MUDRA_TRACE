@@ -5,9 +5,11 @@ export type AddressRole =
   | "deposit"
   | "mixer"
   | "bridge"
+  | "swap"
   | "defi"
   | "otc"
   | "sanctioned";
+
 
 export interface KnownAddress {
   name: string;

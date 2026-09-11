@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Copy } from "lucide-react";
+import { Copy, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
 import type { Transaction } from "@/lib/intel/types";
@@ -19,6 +19,9 @@ import { Copilot } from "@/components/intel/Copilot";
 import { EmptyState } from "@/components/intel/EmptyState";
 import { amount, severityBg, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
+import { verdictLabel, canDraftRequest } from "@/lib/intel/verdict";
+import { getDraftingFloor } from "@/lib/intel/measurement/settings";
+
 
 export const Route = createFileRoute("/wallet")({
   validateSearch: (s: Record<string, unknown>) => ({
@@ -49,6 +52,20 @@ function WalletIntel() {
   const incoming = txs.filter((t) => t.direction === "IN");
   const outgoing = txs.filter((t) => t.direction === "OUT");
   const top = activeCase?.attributions[0];
+  const floor = getDraftingFloor();
+  const draftable = activeCase
+    ? canDraftRequest(
+        {
+          type: activeCase.verdictType,
+          confidenceCap: activeCase.confidence ?? 0,
+          gate: null,
+          reason: activeCase.verdictReason,
+          label: verdictLabel(activeCase.verdictType),
+        },
+        floor,
+      )
+    : false;
+
 
   const counterparties = Object.values(
     txs.reduce<Record<string, { label: string; count: number; usd: number; risk: number }>>(
@@ -105,10 +122,10 @@ function WalletIntel() {
           <RiskGauge score={wallet.riskScore} />
         </Panel>
         <Panel bodyClassName="p-3">
-          <div className="label-xs">VASP attribution</div>
+          <div className="label-xs">Candidate primary VASP</div>
           <div className="mt-1 text-xl font-semibold text-vasp">{top?.entityName ?? "None"}</div>
           <div className="mono text-xs text-muted-foreground">
-            {top ? `${top.confidence}% confidence` : "no candidate above threshold"}
+            {top ? `${top.confidence}% confidence · claim: ${top.claim.replace("_", " ")}` : "no candidate above threshold"}
           </div>
           <div className="mt-2">
             <Meter value={top?.confidence ?? 0} />
@@ -124,12 +141,17 @@ function WalletIntel() {
           </div>
         </Panel>
         <Panel bodyClassName="p-3">
-          <div className="label-xs">Balance</div>
-          <div className="mono mt-1 text-xl font-semibold">
-            {amount(wallet.balance, wallet.asset)}
+          <div className="label-xs">Verdict</div>
+          <div className="mt-1 flex items-center gap-2 text-xl font-semibold">
+            {draftable ? (
+              <CheckCircle2 className="size-5 text-low" />
+            ) : (
+              <AlertTriangle className="size-5 text-high" />
+            )}
+            {activeCase ? verdictLabel(activeCase.verdictType) : "—"}
           </div>
           <div className="text-xs text-muted-foreground">
-            {wallet.txCount.toLocaleString()} transactions
+            {draftable ? `Draftable at ≥${floor}% floor` : `Below drafting floor (${floor}%) or no serviceable endpoint`}
           </div>
         </Panel>
         <Panel bodyClassName="p-3">
@@ -143,6 +165,7 @@ function WalletIntel() {
         </Panel>
       </div>
 
+
       <Tabs defaultValue="overview">
         <TabsList className="flex h-auto flex-wrap justify-start gap-1 bg-transparent p-0">
           {[
@@ -155,7 +178,9 @@ function WalletIntel() {
             "cross-chain",
             "risk",
             "vasp attribution",
+            "candidates",
           ].map((t) => (
+
             <TabsTrigger
               key={t}
               value={t}
@@ -362,13 +387,16 @@ function WalletIntel() {
         </TabsContent>
 
         <TabsContent value="vasp attribution" className="mt-4">
-          <Panel title="Nearest direct-deposit VASP">
+          <Panel title="Primary respondent VASP">
             {top ? (
               <>
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="text-2xl font-semibold text-vasp">{top.entityName}</span>
                   <Tag tone="info">{top.hops} HOPS</Tag>
                   <Tag tone="primary">DIRECT DEPOSIT {top.directDeposit}</Tag>
+                  <Tag tone={top.claim === "attributed_deposit" ? "success" : "warning"}>
+                    {top.claim.replace("_", " ")}
+                  </Tag>
                   <span className="mono ml-auto text-2xl">{top.confidence}%</span>
                 </div>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{top.narrative}</p>
@@ -384,7 +412,56 @@ function WalletIntel() {
             )}
           </Panel>
         </TabsContent>
+
+        <TabsContent value="candidates" className="mt-4">
+          <Panel title="Ranked VASP candidates" bodyClassName="p-0">
+            {activeCase.vaspCandidates.length === 0 ? (
+              <p className="p-4 text-sm text-muted-foreground">No VASP candidates found.</p>
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left">
+                    {["Rank", "Entity", "Address", "Hops", "Share", "Evidence", "Confidence", "Claim"].map(
+                      (h) => (
+                        <th key={h} className="label-xs px-4 py-2">
+                          {h}
+                        </th>
+                      ),
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeCase.vaspCandidates.map((c, i) => (
+                    <tr key={c.depositAddress} className="border-b border-border/50 last:border-0 hover:bg-surface/60">
+                      <td className="px-4 py-2.5">
+                        <Mono>{i + 1}</Mono>
+                      </td>
+                      <td className="px-4 py-2.5 text-xs font-medium">{c.entityName}</td>
+                      <td className="px-4 py-2.5">
+                        <Mono className="text-[0.625rem]">{shortAddr(c.depositAddress, 12, 8)}</Mono>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Mono>{c.hops}</Mono>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Mono>{c.share}%</Mono>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Mono>{c.evidenceQuality}</Mono>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Mono>{c.confidence}%</Mono>
+                      </td>
+                      <td className="px-4 py-2.5 text-xs">{c.claim.replace("_", " ")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Panel>
+        </TabsContent>
       </Tabs>
+
 
       <Copilot activeCase={activeCase} />
     </>

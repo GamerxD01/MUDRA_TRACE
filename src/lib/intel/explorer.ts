@@ -7,7 +7,10 @@ const BASE: Record<Chain, string> = {
   "BNB Chain": "https://bscscan.com",
   Polygon: "https://polygonscan.com",
   Solana: "https://solscan.io",
+  Litecoin: "https://litecoinspace.org",
+  Avalanche: "https://snowtrace.io",
 };
+
 
 export function txUrl(chain: Chain, hash: string) {
   if (chain === "Bitcoin") return `${BASE.Bitcoin}/tx/${hash}`;

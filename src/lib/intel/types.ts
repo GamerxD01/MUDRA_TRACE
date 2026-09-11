@@ -4,7 +4,10 @@ export type Chain =
   | "Tron"
   | "BNB Chain"
   | "Solana"
-  | "Polygon";
+  | "Polygon"
+  | "Litecoin"
+  | "Avalanche";
+
 
 export type EntityType =
   | "VASP"
@@ -113,10 +116,25 @@ export interface Attribution {
   confidence: number;
   hops: number;
   directDeposit: "YES" | "POSSIBLE" | "NO";
+  /** We distinguish "interacts with" (a path exists) from "attributed deposit address"
+   *  (structural evidence of VASP control). Default to the weaker claim. */
+  claim: "interacts_with" | "attributed_deposit";
   depositAddress: string;
   evidence: AttributionEvidence[];
   narrative: string;
 }
+
+export interface VaspCandidate {
+  entityName: string;
+  depositAddress: string;
+  hops: number;
+  /** Value-weighted share of traced outbound funds reaching this candidate (0-100). */
+  share: number;
+  evidenceQuality: number;
+  confidence: number;
+  claim: Attribution["claim"];
+}
+
 
 export interface GraphNode {
   id: string;
@@ -130,9 +148,12 @@ export interface GraphNode {
     | "hot"
     | "mixer"
     | "bridge"
+    | "swap"
     | "defi"
     | "otc"
+    | "sanctioned"
     | "vasp";
+
   chain: Chain;
   risk: number;
   x: number;
@@ -231,7 +252,17 @@ export interface Investigation {
   timeline: TimelineEvent[];
   graph: CaseGraph;
   attributions: Attribution[];
+  vaspCandidates: VaspCandidate[];
+  verdictType:
+    | "VASP_DEPOSIT"
+    | "ISSUER_REACHABLE"
+    | "OFF_CHAIN_INTERNAL_TRANSFER"
+    | "NO_SERVABLE_ENDPOINT"
+    | "INSUFFICIENT_EVIDENCE";
+  verdictReason: string;
 }
+
+
 
 export interface Alert {
   id: string;

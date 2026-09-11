@@ -137,17 +137,18 @@ export function deriveAlerts(cases: BuiltLiveCase[]): Alert[] {
         ack: false,
       });
     }
-    if (inv.vasp) {
+    if (inv.vasp && inv.verdictType === "VASP_DEPOSIT") {
       out.push({
         id: `${inv.id}-vasp`,
         severity: "LOW",
-        title: "Nearest VASP identified",
+        title: "Primary respondent VASP identified",
         detail: `${inv.vasp} reachable from the subject wallet — estimated confidence ${inv.confidence}%.`,
         caseId: inv.id,
         time: inv.updated,
         ack: false,
       });
     }
+
   }
   return out.sort((a, b) => +new Date(b.time) - +new Date(a.time));
 }
@@ -219,10 +220,11 @@ export function deriveStats(cases: BuiltLiveCase[], pendingRequests: number): St
   return [
     { label: "Active Cases", value: String(cases.length), delta: `${chains.size} networks` },
     { label: "Wallets Analysed", value: String(wallets.size), delta: "traced on-chain" },
-    { label: "VASPs Identified", value: String(vasps.size), delta: "from known-address set" },
+    { label: "VASPs Identified", value: String(vasps.size), delta: "candidate VASPs from known-address set" },
     { label: "High Risk Wallets", value: String(highRisk), delta: "score ≥ 75" },
     { label: "Value Traced", value: compact(traced), delta: `${txs.length} transfers` },
-    { label: "Cross-Chain Events", value: String(crossChain), delta: "bridge/swap hops" },
-    { label: "Pending Requests", value: String(pendingRequests), delta: "awaiting VASP" },
+    { label: "Cross-Chain Events", value: String(crossChain), delta: "bridge / swap hops" },
+    { label: "Pending Requests", value: String(pendingRequests), delta: "awaiting primary respondent" },
   ];
 }
+

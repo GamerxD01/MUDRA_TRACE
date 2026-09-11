@@ -26,10 +26,13 @@ const KIND_STYLE: Record<
   hot: { stroke: "var(--info)", fill: "color-mix(in oklch, var(--info) 12%, var(--card))", badge: "HOT WALLET" },
   mixer: { stroke: "var(--critical)", fill: "color-mix(in oklch, var(--critical) 12%, var(--card))", badge: "MIXER" },
   bridge: { stroke: "var(--medium)", fill: "color-mix(in oklch, var(--medium) 12%, var(--card))", badge: "BRIDGE" },
+  swap: { stroke: "var(--medium)", fill: "color-mix(in oklch, var(--medium) 12%, var(--card))", badge: "SWAP ROUTER" },
   defi: { stroke: "var(--chart-2)", fill: "color-mix(in oklch, var(--chart-2) 12%, var(--card))", badge: "DEFI" },
   otc: { stroke: "var(--high)", fill: "color-mix(in oklch, var(--high) 12%, var(--card))", badge: "OTC" },
+  sanctioned: { stroke: "var(--critical)", fill: "color-mix(in oklch, var(--critical) 16%, var(--card))", badge: "SANCTIONED" },
   vasp: { stroke: "var(--vasp)", fill: "color-mix(in oklch, var(--vasp) 14%, var(--card))", badge: "VASP" },
 };
+
 
 const NODE_W = 168;
 const NODE_H = 62;
