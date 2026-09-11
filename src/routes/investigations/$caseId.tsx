@@ -406,17 +406,7 @@ function CaseWorkspace() {
                           className="text-muted-foreground"
                         />
                       ) : (
-                        {addressBook.get(n.sub) ? (
-                    <CopyableAddress
-                      value={addressBook.get(n.sub)!}
-                      head={12}
-                      tail={8}
-                      href={addressUrl(n.chain, addressBook.get(n.sub)!)}
-                      className="text-muted-foreground"
-                    />
-                  ) : (
-                    <Mono className="text-muted-foreground">{n.sub}</Mono>
-                  )}
+                        <Mono className="text-muted-foreground">{n.sub}</Mono>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-xs">{n.chain}</td>
