@@ -1,12 +1,19 @@
 # Rebrand TRACE-X → Mudra Trace
 
 ## Goal
-Replace every user-facing occurrence of "TRACE-X" with "Mudra Trace" while keeping all functionality intact and preserving the existing visual style (upper-cased logo, tracking, etc.).
+Replace every user-facing occurrence of "TRACE-X" with "Mudra Trace" and add the uploaded rupee (₹) logo as the brand mark, while keeping all functionality intact and preserving the existing dark visual style.
+
+## Logo handling
+The uploaded logo is a black ₹ symbol on a white background, but the app is a dark-themed interface. So:
+1. Edit the uploaded image to a light/white ₹ symbol on a transparent background (fits the dark sidebar).
+2. Save the processed mark as `src/assets/mudra-logo.png` (CDN asset if preferred).
+3. Derive a square favicon from the same mark into `public/favicon.png` and update `src/routes/__root.tsx` head links (remove the old `favicon.ico`).
 
 ## What will change
 
 ### 1. Global shell branding
 - `src/components/layout/AppShell.tsx`
+  - Sidebar logo: replace the `Network` icon tile with the ₹ logo image
   - Logo text: `TRACE-X` → `MUDRA TRACE`
   - Internal command-palette event: `tracex:open-palette` → `mudra:open-palette` (and its listeners)
   - Subtitle/tagline stays "VASP Attribution Engine"
@@ -14,6 +21,7 @@ Replace every user-facing occurrence of "TRACE-X" with "Mudra Trace" while keepi
 ### 2. Root `<head>` metadata
 - `src/routes/__root.tsx`
   - `title`, `author`, `og:title`, `og:description`
+  - Favicon link updated to the ₹ mark
 
 ### 3. Route page metadata & descriptions
 All route files that include "TRACE-X" in `head()`:
@@ -56,10 +64,10 @@ All route files that include "TRACE-X" in `head()`:
 ## What will NOT change
 - Archived plan files under `.lovable/plan/`
 - Technical identifiers, API keys, chain logic, data models, or RLS policies
-- Favicon / README (README has no TRACE-X references)
+- README (it has no TRACE-X references)
 - URL slug or deployment configuration
 
 ## Verification
 - Run `bunx tsgo --noEmit` to confirm no TypeScript errors.
 - Search the `src/` directory for any remaining "TRACE-X" / "tracex" user-facing strings and fix any stragglers.
-- Open the preview to confirm the sidebar logo and page titles show Mudra Trace.
+- Open the preview to confirm the sidebar logo (₹ mark + Mudra Trace) and page titles show the new brand.
