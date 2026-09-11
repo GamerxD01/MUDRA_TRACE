@@ -11,6 +11,7 @@ Increase Mudra Trace’s reliable Indian and international VASP coverage, then r
 - Prioritize broad global coverage and every Indian VASP that the public datasets actually identify.
 - Normalize records to: `address`, `chain`, `entity_name`, `entity_type`, `source`, `confidence`, and `date_added`.
 - Accept only valid, meaningfully named addresses. Exclude blank, generic unknown, malformed, unsupported, and unrelated labels.
+- This filtering applies only to records imported into the attribution library. Any valid suspect wallet entered by an investigator remains accepted and traced live even when it has no known label; it will be shown as unattributed until a real VASP path is found.
 - Mark explorer/verified tags as high confidence and community/aggregated sources as medium confidence.
 - De-duplicate by chain and normalized address against the current registry and all incoming sources.
 - Preserve existing records. Conflicting or more-specific duplicate labels will be written to a review report, never silently overwritten.
