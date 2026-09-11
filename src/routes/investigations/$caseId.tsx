@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { shortAddr } from "@/lib/intel/data";
 import { addressUrl, txUrl } from "@/lib/intel/explorer";
 import {
@@ -31,6 +32,11 @@ import { severityBg, statusTone, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { getDraftingFloor } from "@/lib/intel/drafting-floor";
+
+/** Mirrors the shortening the trace builder uses for graph node labels. */
+function graphShort(a: string) {
+  return a.length > 16 ? `${a.slice(0, 8)}\u2026${a.slice(-4)}` : a;
+}
 
 export const Route = createFileRoute("/investigations/$caseId")({
   head: ({ params }) => ({
