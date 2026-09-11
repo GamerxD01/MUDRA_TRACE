@@ -51,7 +51,8 @@ function WalletIntel() {
   const txs = useCaseTransactions(activeCase?.id);
   const incoming = txs.filter((t) => t.direction === "IN");
   const outgoing = txs.filter((t) => t.direction === "OUT");
-  const top = activeCase?.attributions[0];
+  const top = activeCase?.attributions?.[0];
+  const vaspCandidates = activeCase?.vaspCandidates ?? [];
   const floor = getDraftingFloor();
   const draftable = activeCase
     ? canDraftRequest(
