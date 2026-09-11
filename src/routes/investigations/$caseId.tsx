@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { shortAddr } from "@/lib/intel/data";
+import { addressUrl, txUrl } from "@/lib/intel/explorer";
 import {
   addCaseNote,
   removeLiveCase,
@@ -12,6 +13,7 @@ import {
 } from "@/lib/intel/store";
 import { WalletTracking } from "@/components/intel/WalletTracking";
 import {
+  CopyableAddress,
   KeyValue,
   Meter,
   Mono,
@@ -58,6 +60,48 @@ function CaseWorkspace() {
   const nearestCandidate = candidates.length
     ? candidates.reduce((a, b) => (b.hops < a.hops ? b : a))
     : null;
+  const allTxs = useCaseTransactions(caseId);
+
+  // Full addresses seen anywhere in this case, keyed by the shortened form the
+  // graph stores, so every table can show and copy the complete address.
+  const addressBook = new Map<string, string>();
+  const remember = (a?: string) => {
+    if (!a) return;
+    addressBook.set(graphShort(a), a);
+  };
+  remember(c?.primaryWallet);
+  for (const t of allTxs) {
+    remember(t.from);
+    remember(t.to);
+    remember(t.counterparty);
+  }
+  for (const cand of candidates) remember(cand.depositAddress);
+  for (const a of c?.attributions ?? []) remember(a.depositAddress);
+
+  // Terminal wallets: addresses that received traced value and sent none onward.
+  const destinations = (() => {
+    const received = new Map<string, { usd: number; label: string; txCount: number; last: string }>();
+    const sent = new Set<string>();
+    for (const t of allTxs) {
+      if (t.to) {
+        const key = t.to.toLowerCase();
+        const prev = received.get(key);
+        received.set(key, {
+          usd: (prev?.usd ?? 0) + t.usd,
+          label: t.counterpartyLabel && t.direction === "OUT" ? t.counterpartyLabel : (prev?.label ?? ""),
+          txCount: (prev?.txCount ?? 0) + 1,
+          last: !prev || t.timestamp > prev.last ? t.timestamp : prev.last,
+        });
+      }
+      if (t.from) sent.add(t.from.toLowerCase());
+    }
+    const subject = c?.primaryWallet?.toLowerCase();
+    const rows = [...received.entries()]
+      .filter(([addr]) => addr !== subject)
+      .map(([addr, v]) => ({ address: addr, ...v, terminal: !sent.has(addr) }));
+    const terminal = rows.filter((r) => r.terminal);
+    return (terminal.length ? terminal : rows).sort((a, b) => b.usd - a.usd).slice(0, 8);
+  })();
 
   useEffect(() => {
     if (c) setActiveCase(c.id);
@@ -79,6 +123,12 @@ function CaseWorkspace() {
 
   return (
     <>
+      <Link
+        to="/investigations"
+        className="inline-flex w-fit items-center gap-1.5 text-[0.6875rem] font-semibold tracking-wider text-muted-foreground transition-colors hover:text-primary"
+      >
+        <ArrowLeft className="size-3.5" /> BACK TO INVESTIGATIONS
+      </Link>
       <PageHeader
         eyebrow={`${c.fir} · Priority ${c.priority} · Opened ${utc(c.opened)}`}
         title={c.name}
@@ -133,10 +183,15 @@ function CaseWorkspace() {
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
         <Panel bodyClassName="p-3">
           <div className="label-xs">Primary wallet</div>
-          <Link to="/wallet" search={{ address: c.primaryWallet }}>
-            <Mono className="mt-1 block text-primary hover:underline">
-              {shortAddr(c.primaryWallet, 14, 8)}
-            </Mono>
+          <div className="mt-1">
+            <CopyableAddress value={c.primaryWallet} head={14} tail={8} className="text-primary" />
+          </div>
+          <Link
+            to="/wallet"
+            search={{ address: c.primaryWallet }}
+            className="text-[0.625rem] tracking-wider text-primary hover:underline"
+          >
+            OPEN WALLET →
           </Link>
           <div className="mt-1 text-xs text-muted-foreground">{c.chainPath ?? c.chain}</div>
         </Panel>
@@ -261,6 +316,45 @@ function CaseWorkspace() {
                 </div>
               ))}
             </Panel>
+            <Panel title="Where the funds landed" bodyClassName="space-y-2">
+              {destinations.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No onward destinations were observed in the traced path.
+                </p>
+              ) : (
+                destinations.map((d) => (
+                  <div key={d.address} className="rounded-sm border border-border bg-surface/60 p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-semibold">
+                        {d.label || "Unknown wallet"}
+                      </span>
+                      <Mono className="text-[0.6875rem] text-muted-foreground">{usd(d.usd)}</Mono>
+                    </div>
+                    <div className="mt-1">
+                      <CopyableAddress
+                        value={d.address}
+                        head={14}
+                        tail={8}
+                        href={addressUrl(c.chain, d.address)}
+                        className="text-muted-foreground"
+                      />
+                    </div>
+                    <div className="mono mt-1 flex items-center gap-2 text-[0.625rem] text-muted-foreground">
+                      <span>
+                        {d.txCount} transfer{d.txCount > 1 ? "s" : ""} · {d.terminal ? "end of traced path" : "still moving"}
+                      </span>
+                      <Link
+                        to="/wallet"
+                        search={{ address: d.address }}
+                        className="ml-auto tracking-wider text-primary hover:underline"
+                      >
+                        TRACE →
+                      </Link>
+                    </div>
+                  </div>
+                ))
+              )}
+            </Panel>
             <Panel title="Case metadata">
               <KeyValue k="FIR" v={c.fir} />
               <KeyValue k="Type" v={c.type} />
@@ -297,7 +391,27 @@ function CaseWorkspace() {
                       <Tag tone={n.kind === "vasp" ? "vasp" : "neutral"}>{n.kind}</Tag>
                     </td>
                     <td className="px-4 py-2.5">
-                      <Mono className="text-muted-foreground">{n.sub}</Mono>
+                      {addressBook.get(n.sub) ? (
+                        <CopyableAddress
+                          value={addressBook.get(n.sub)!}
+                          head={12}
+                          tail={8}
+                          href={addressUrl(n.chain, addressBook.get(n.sub)!)}
+                          className="text-muted-foreground"
+                        />
+                      ) : (
+                        {addressBook.get(n.sub) ? (
+                    <CopyableAddress
+                      value={addressBook.get(n.sub)!}
+                      head={12}
+                      tail={8}
+                      href={addressUrl(n.chain, addressBook.get(n.sub)!)}
+                      className="text-muted-foreground"
+                    />
+                  ) : (
+                    <Mono className="text-muted-foreground">{n.sub}</Mono>
+                  )}
+                      )}
                     </td>
                     <td className="px-4 py-2.5 text-xs">{n.chain}</td>
                     <td className="px-4 py-2.5">
@@ -337,7 +451,14 @@ function CaseWorkspace() {
                       <Mono className="text-[0.6875rem] text-muted-foreground">{utc(t.timestamp)}</Mono>
                     </td>
                     <td className="px-4 py-2">
-                      <Mono className="text-primary">{shortAddr(t.hash, 10, 6)}</Mono>
+                      <CopyableAddress
+                        value={t.hash}
+                        head={10}
+                        tail={6}
+                        label="Transaction hash"
+                        href={txUrl(t.chain, t.hash)}
+                        className="text-primary"
+                      />
                     </td>
                     <td className="px-4 py-2">
                       <span className={t.direction === "IN" ? "text-low" : "text-high"}>
