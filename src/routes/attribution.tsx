@@ -11,13 +11,13 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/attribution")({
   head: () => ({
     meta: [
-      { title: "VASP Attribution Engine — TRACE-X" },
+      { title: "VASP Attribution Engine — Mudra Trace" },
       {
         name: "description",
         content:
           "Ranked exchange and VASP candidates with weighted evidence, hop distance, deposit relationship and full attribution reasoning.",
       },
-      { property: "og:title", content: "TRACE-X VASP Attribution Engine" },
+      { property: "og:title", content: "Mudra Trace VASP Attribution Engine" },
       { property: "og:description", content: "Ranked VASP candidates with explainable evidence scoring." },
     ],
   }),

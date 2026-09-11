@@ -4,7 +4,7 @@ import type { Investigation, Transaction, VaspRequest } from "./types";
 import type { Json } from "@/integrations/supabase/types";
 
 /**
- * Shared case store. Every traced case, its transactions, notes, requests and
+ * Case store. Every traced case, its transactions, notes, requests and
  * alert acknowledgements live in the unit's central database, so any officer
  * on any machine sees the same caseload. Transactions are stored row-per-
  * transfer and indexed, so case volume is not bounded by browser storage.

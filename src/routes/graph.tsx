@@ -8,13 +8,13 @@ import { EmptyState } from "@/components/intel/EmptyState";
 export const Route = createFileRoute("/graph")({
   head: () => ({
     meta: [
-      { title: "Fund Flow Graph — TRACE-X" },
+      { title: "Fund Flow Graph — Mudra Trace" },
       {
         name: "description",
         content:
           "Interactive cryptocurrency fund flow graph with intermediary wallets, mixers, bridges and one-click tracing to the nearest VASP.",
       },
-      { property: "og:title", content: "TRACE-X Fund Flow Graph" },
+      { property: "og:title", content: "Mudra Trace Fund Flow Graph" },
       { property: "og:description", content: "Interactive transaction graph with VASP path tracing." },
     ],
   }),

@@ -7,13 +7,13 @@ import { Meter, Mono, PageHeader, Panel, Tag } from "@/components/intel/primitiv
 export const Route = createFileRoute("/integrations")({
   head: () => ({
     meta: [
-      { title: "API & Integrations — TRACE-X" },
+      { title: "API & Integrations — Mudra Trace" },
       {
         name: "description",
         content:
-          "Live connection status and latency for the Bitcoin, Ethereum, Tron, BNB Chain, Solana and Polygon data providers powering TRACE-X.",
+          "Live connection status and latency for the Bitcoin, Ethereum, Tron, BNB Chain, Solana and Polygon data providers powering Mudra Trace.",
       },
-      { property: "og:title", content: "TRACE-X API & Integrations" },
+      { property: "og:title", content: "Mudra Trace API & Integrations" },
       { property: "og:description", content: "Blockchain ingestion architecture and live provider status." },
     ],
   }),
@@ -119,7 +119,7 @@ function Integrations() {
             hot/deposit wallets, mixers and bridges.
           </li>
           <li>
-            Attribution confidence, risk scores and laundering typologies are computed by TRACE-X from
+            Attribution confidence, risk scores and laundering typologies are computed by Mudra Trace from
             the retrieved transaction behaviour, and are investigative leads rather than proof.
           </li>
           <li>

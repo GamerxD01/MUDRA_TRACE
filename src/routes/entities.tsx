@@ -12,13 +12,13 @@ export const Route = createFileRoute("/entities")({
   }),
   head: () => ({
     meta: [
-      { title: "Entity Intelligence — TRACE-X" },
+      { title: "Entity Intelligence — Mudra Trace" },
       {
         name: "description",
         content:
           "Exchanges, VASPs, mixers, bridges and OTC desks observed in your live traces, with address counts, flow volumes and risk posture.",
       },
-      { property: "og:title", content: "TRACE-X Entity Intelligence" },
+      { property: "og:title", content: "Mudra Trace Entity Intelligence" },
       { property: "og:description", content: "VASP, mixer and bridge entity profiles built from traced flows." },
     ],
   }),

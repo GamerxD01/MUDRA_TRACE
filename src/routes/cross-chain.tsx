@@ -8,13 +8,13 @@ import { usd, utc } from "@/lib/intel/format";
 export const Route = createFileRoute("/cross-chain")({
   head: () => ({
     meta: [
-      { title: "Cross-Chain Intelligence — TRACE-X" },
+      { title: "Cross-Chain Intelligence — Mudra Trace" },
       {
         name: "description",
         content:
           "Track value as it hops between Ethereum, BNB Chain, Tron, Bitcoin and Polygon through bridges and swaps, with a minute-level timeline.",
       },
-      { property: "og:title", content: "TRACE-X Cross-Chain Intelligence" },
+      { property: "og:title", content: "Mudra Trace Cross-Chain Intelligence" },
       { property: "og:description", content: "Bridge and chain-hop tracking with a cross-chain timeline." },
     ],
   }),

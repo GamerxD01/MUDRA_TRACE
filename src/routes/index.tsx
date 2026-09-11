@@ -16,13 +16,13 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Command Center — TRACE-X Blockchain Intelligence" },
+      { title: "Command Center — Mudra Trace Blockchain Intelligence" },
       {
         name: "description",
         content:
           "Live cryptocurrency investigation command centre: active cases, wallet attributions, cross-chain events and high-risk alerts.",
       },
-      { property: "og:title", content: "TRACE-X Command Center" },
+      { property: "og:title", content: "Mudra Trace Command Center" },
       {
         property: "og:description",
         content: "Active investigations, VASP attributions and live blockchain intelligence feed.",
@@ -84,7 +84,7 @@ function CommandCenter() {
       {scale ? (
         <div className="grid grid-cols-2 gap-2 rounded-sm border border-border bg-surface/60 p-3 md:grid-cols-5">
           {[
-            ["Shared cases", scale.cases.toLocaleString()],
+            ["Saved cases", scale.cases.toLocaleString()],
             ["Indexed transfers", scale.transactions.toLocaleString()],
             ["Traced value", usdFmt(scale.total_usd)],
             ["Counterparties", scale.counterparties.toLocaleString()],
@@ -101,7 +101,7 @@ function CommandCenter() {
       {cases.length === 0 ? (
         <EmptyState
           title="No investigations yet"
-          detail="Trace a suspect wallet to open your first case. TRACE-X pulls balances, transfers, counterparties and VASP exposure straight from the chain."
+          detail="Trace a suspect wallet to open your first case. Mudra Trace pulls balances, transfers, counterparties and VASP exposure straight from the chain."
         />
       ) : null}
 

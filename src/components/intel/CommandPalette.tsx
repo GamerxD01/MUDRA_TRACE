@@ -38,8 +38,8 @@ export function CommandPalette() {
 
   useEffect(() => {
     const handler = () => setOpen(true);
-    window.addEventListener("tracex:open-palette", handler);
-    return () => window.removeEventListener("tracex:open-palette", handler);
+    window.addEventListener("mudra:open-palette", handler);
+    return () => window.removeEventListener("mudra:open-palette", handler);
   }, []);
 
   const go = (fn: () => void) => {

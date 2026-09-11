@@ -26,13 +26,13 @@ export const Route = createFileRoute("/wallet")({
   }),
   head: () => ({
     meta: [
-      { title: "Wallet Intelligence — TRACE-X" },
+      { title: "Wallet Intelligence — Mudra Trace" },
       {
         name: "description",
         content:
           "Detailed suspect wallet profile: balances, counterparties, risk score, VASP proximity and attribution confidence.",
       },
-      { property: "og:title", content: "TRACE-X Wallet Intelligence" },
+      { property: "og:title", content: "Mudra Trace Wallet Intelligence" },
       { property: "og:description", content: "Suspect wallet profile with VASP proximity and risk scoring." },
     ],
   }),
@@ -85,7 +85,7 @@ function WalletIntel() {
       <PageHeader
         eyebrow={`${wallet.chain} · linked to ${activeCase.id}`}
         title={wallet.label}
-        description="Balances and transfers are read live from the public block explorer. Risk score, typologies and attribution confidence are TRACE-X computations over that data."
+        description="Balances and transfers are read live from the public block explorer. Risk score, typologies and attribution confidence are Mudra Trace computations over that data."
         actions={
           <button
             onClick={() => {

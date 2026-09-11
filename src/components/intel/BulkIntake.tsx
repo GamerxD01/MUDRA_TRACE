@@ -138,7 +138,7 @@ export function BulkIntake() {
     toast.success(`Loaded ${file.name}`);
   };
 
-  /** Traces one wallet and stores it as a normal shared case. */
+  /** Traces one wallet and stores it as a normal case. */
   const traceOne = async (row: BulkRow, index: number) => {
     if (!row.chain) return;
     update(row.key, { state: "tracing", message: undefined });
@@ -318,7 +318,7 @@ export function BulkIntake() {
           </div>
         </Panel>
 
-        <Panel title="Shared case details">
+        <Panel title="Case details">
           <div className="space-y-2.5">
             {[
               ["Batch reference", ref, setRef, "BATCH-2026-0101-1200"],

@@ -10,13 +10,13 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/alerts")({
   head: () => ({
     meta: [
-      { title: "Alerts — TRACE-X Blockchain Intelligence" },
+      { title: "Alerts — Mudra Trace Blockchain Intelligence" },
       {
         name: "description",
         content:
           "Alerts for mixer interaction, VASP proximity, large transfers, rapid movement and cross-chain laundering detected in live traces.",
       },
-      { property: "og:title", content: "TRACE-X Alerts" },
+      { property: "og:title", content: "Mudra Trace Alerts" },
       { property: "og:description", content: "Severity-ranked blockchain intelligence alerts." },
     ],
   }),

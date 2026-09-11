@@ -21,13 +21,13 @@ import type { Transaction } from "@/lib/intel/types";
 export const Route = createFileRoute("/transactions")({
   head: () => ({
     meta: [
-      { title: "Transaction Explorer — TRACE-X" },
+      { title: "Transaction Explorer — Mudra Trace" },
       {
         name: "description",
         content:
           "Search, filter and export indexed blockchain transactions with entity labels, VASP tags and per-transaction risk scores.",
       },
-      { property: "og:title", content: "TRACE-X Transaction Explorer" },
+      { property: "og:title", content: "Mudra Trace Transaction Explorer" },
       { property: "og:description", content: "Indexed transactions with entity labels and risk scoring." },
     ],
   }),
@@ -154,7 +154,7 @@ function Explorer() {
       <PageHeader
         eyebrow={`${activeCase.id} · ${activeCase.chain}`}
         title="Transaction Explorer"
-        description="Live transfers retrieved from the chain and indexed in the shared case database. Search, sort and paging run on the database, so full-volume ledgers stay fast."
+        description="Live transfers retrieved from the chain and indexed in the case database. Search, sort and paging run on the database, so full-volume ledgers stay fast."
         actions={
           <button
             onClick={() => void exportCsv()}

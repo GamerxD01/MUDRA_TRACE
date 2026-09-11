@@ -27,7 +27,7 @@ function newPage(ctx: Ctx, caseId: string) {
 function header(ctx: Ctx, caseId: string) {
   const { doc, w } = ctx;
   doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(120);
-  doc.text("TRACE-X · Blockchain Investigation Report", M, 28);
+  doc.text("Mudra Trace · Blockchain Investigation Report", M, 28);
   doc.text(caseId, w - M, 28, { align: "right" });
   doc.setDrawColor(200).line(M, 34, w - M, 34);
   doc.setTextColor(20);
@@ -308,7 +308,7 @@ export async function generateReportPdf(
   heading(ctx, "12. Technical appendix", c.id);
   para(
     ctx,
-    `Data sources: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved ${utc(c.updated)}. Balances, transfers and counterparties are as reported by those sources. Entity attribution is matched against a curated public registry of exchange, mixer and bridge addresses; attribution confidence, risk scores and typology detections are TRACE-X computations over that data, not third-party intelligence feeds. All timestamps UTC.`,
+    `Data sources: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved ${utc(c.updated)}. Balances, transfers and counterparties are as reported by those sources. Entity attribution is matched against a curated public registry of exchange, mixer and bridge addresses; attribution confidence, risk scores and typology detections are Mudra Trace computations over that data, not third-party intelligence feeds. All timestamps UTC.`,
     c.id,
   );
 
@@ -321,7 +321,7 @@ export async function generateReportPdf(
     doc.text("CLASSIFIED — RESTRICTED", M, ctx.h - 24);
   }
 
-  const filename = `TRACE-X_${c.id}_investigation_report.pdf`;
+  const filename = `MudraTrace_${c.id}_investigation_report.pdf`;
   doc.save(filename);
   return filename;
 }
