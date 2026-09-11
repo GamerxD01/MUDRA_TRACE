@@ -23,15 +23,34 @@ export type { KnownAddress, AddressRole } from "./known-addresses-types";
  * address and therefore cannot be attributed by address at all.
  */
 const RAW: Record<string, KnownAddress> = {};
+const CHAIN_RAW: Record<string, KnownAddress> = {};
 
-function add(addresses: string[], info: KnownAddress) {
-  for (const a of addresses) RAW[a.toLowerCase()] = info;
+function chainKey(address: string, chain: Chain) {
+  return `${chain}:${address.toLowerCase()}`;
+}
+
+function add(addresses: string[], info: KnownAddress, chain?: Chain) {
+  const enriched: KnownAddress = {
+    source: "Mudra Trace curated public tags",
+    confidence: "high",
+    dateAdded: "2026-09-11",
+    ...info,
+    ...(chain ? { chain } : {}),
+  };
+  for (const a of addresses) {
+    if (chain) CHAIN_RAW[chainKey(a, chain)] = enriched;
+    else RAW[a.toLowerCase()] = enriched;
+  }
 }
 
 /* ---------------- layer 1: public entity name tags ---------------- */
 
 for (const g of LABELLED_GROUPS) {
-  for (const a of g.addresses) RAW[a] = g.info as KnownAddress;
+  const info = { ...g.info, ...(g.chain ? { chain: g.chain } : {}) } as KnownAddress;
+  for (const a of g.addresses) {
+    if (g.chain) CHAIN_RAW[chainKey(a, g.chain)] = info;
+    else RAW[a.toLowerCase()] = info;
+  }
 }
 
 /* ---------------- layer 2: OFAC sanctioned / threat ecosystems ---------------- */
@@ -93,11 +112,12 @@ add(["TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"], {
 
 export const KNOWN_ADDRESSES = RAW;
 
-export function lookupKnown(address: string): KnownAddress | undefined {
-  return RAW[address.toLowerCase()];
+export function lookupKnown(address: string, chain?: Chain): KnownAddress | undefined {
+  const normalised = address.toLowerCase();
+  return (chain ? CHAIN_RAW[chainKey(normalised, chain)] : undefined) ?? RAW[normalised];
 }
 
-export const KNOWN_ADDRESS_COUNT = Object.keys(RAW).length;
+export const KNOWN_ADDRESS_COUNT = Object.keys(RAW).length + Object.keys(CHAIN_RAW).length;
 
 /** Roles that represent a lawful-disclosure route (a real service holding KYC). */
 export const VASP_ROLES: AddressRole[] = ["hot", "deposit", "otc"];
@@ -149,18 +169,18 @@ export function attributionCoverage(): AttributionCoverage {
   const entities = new Set<string>();
   let sanctioned = 0;
   let vaspAddresses = 0;
-  for (const v of Object.values(RAW)) {
+  for (const v of [...Object.values(RAW), ...Object.values(CHAIN_RAW)]) {
     entities.add(v.entityId);
     if (v.role === "sanctioned") sanctioned += 1;
     if (isVaspRole(v.role)) vaspAddresses += 1;
   }
-  return { addresses: Object.keys(RAW).length, entities: entities.size, sanctioned, vaspAddresses };
+  return { addresses: KNOWN_ADDRESS_COUNT, entities: entities.size, sanctioned, vaspAddresses };
 }
 
 /** Distinct named entities, for the coverage screen. */
 export function knownEntities(): { entityId: string; name: string; type: string; addresses: number }[] {
   const map = new Map<string, { entityId: string; name: string; type: string; addresses: number }>();
-  for (const v of Object.values(RAW)) {
+  for (const v of [...Object.values(RAW), ...Object.values(CHAIN_RAW)]) {
     const e = map.get(v.entityId);
     if (e) e.addresses += 1;
     else map.set(v.entityId, { entityId: v.entityId, name: v.name, type: v.type, addresses: 1 });

@@ -84,7 +84,7 @@ function aggregate(p: LiveWalletPayload): Counterparty[] {
     const outbound = t.from.toLowerCase() === me;
     const other = outbound ? t.to : t.from;
     if (!other || other.toLowerCase() === me) continue;
-    const known = lookupKnown(other);
+    const known = lookupKnown(other, p.chain);
     const usd = usdOf(t, p);
     const key = other.toLowerCase();
     const c =
@@ -437,7 +437,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   const transactions: Transaction[] = p.transfers.map((t, i) => {
     const outbound = t.from.toLowerCase() === me;
     const other = outbound ? t.to : t.from;
-    const known = lookupKnown(other);
+    const known = lookupKnown(other, chain);
     return {
       id: `${o.caseId}-tx-${i}`,
       hash: t.hash,
@@ -507,15 +507,24 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   let vaspNodeId: string | null = null;
   let vaspVia: string | null = null;
   let vaspName: string | null = null;
+  let vaspKnown: KnownAddress | null = null;
   let vaspAddress = "";
   let vaspHops = 0;
   let vaspDirect: Attribution["directDeposit"] = "NO";
   let vaspUsd = 0;
 
-  const directVasp = hop1.find((c) => c.known?.role === "hot" || c.known?.role === "deposit");
+  // Only outbound value can establish a deposit route. An exchange that sent
+  // funds to the subject is useful context, but is not a receiving VASP.
+  const directVasp = hop1
+    .filter((c) => c.outUsd > 0 && (c.known?.role === "hot" || c.known?.role === "deposit"))
+    .sort((a, b) => {
+      const confidence = (x: Counterparty) => x.known?.confidence === "high" ? 2 : 1;
+      return confidence(b) - confidence(a) || b.outUsd - a.outUsd || b.txCount - a.txCount;
+    })[0];
   if (directVasp) {
     vaspNodeId = idFor.get(directVasp.address.toLowerCase()) ?? null;
     vaspName = directVasp.known!.name;
+    vaspKnown = directVasp.known ?? null;
     vaspAddress = directVasp.address;
     vaspHops = 1;
     vaspDirect = "YES";
@@ -526,9 +535,12 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   for (const hop of trace.hops) {
     const parentId = idFor.get(hop.address.toLowerCase());
     if (!parentId) continue;
-    const hopCps = aggregate(hop.payload).filter(
-      (c) => c.known && (c.known.role === "hot" || c.known.role === "deposit"),
-    );
+    const hopCps = aggregate(hop.payload)
+      .filter((c) => c.outUsd > 0 && c.known && (c.known.role === "hot" || c.known.role === "deposit"))
+      .sort((a, b) => {
+        const confidence = (x: Counterparty) => x.known?.confidence === "high" ? 2 : 1;
+        return confidence(b) - confidence(a) || b.outUsd - a.outUsd || b.txCount - a.txCount;
+      });
     for (const c of hopCps.slice(0, 2)) {
       const id = `n2_${h2++}`;
       nodes.push({
@@ -557,6 +569,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
           vaspNodeId = id;
           vaspVia = parentId;
           vaspName = c.known!.name;
+          vaspKnown = c.known ?? null;
           vaspAddress = c.address;
           vaspHops = 2;
           vaspDirect = "POSSIBLE";
@@ -579,22 +592,29 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   if (vaspName) {
     const totalOut = cps.reduce((s, c) => s + c.outUsd, 0) || 1;
     const share = Math.min(100, Math.round((vaspUsd / totalOut) * 100));
+    const sourceConfidence = vaspKnown?.confidence ?? "medium";
     const evidence = [
       {
-        label: "Entity Match",
-        weight: 35,
+        label: "Public Entity Match",
+        weight: 25,
         matched: true,
-        detail: `${vaspAddress} appears in the published ${vaspName} address set.`,
+        detail: `${vaspAddress} is tagged to ${vaspName} by ${vaspKnown?.source ?? "a public address dataset"}.`,
       },
       {
-        label: "Graph Proximity",
+        label: "Source Reliability",
+        weight: 20,
+        matched: sourceConfidence === "high",
+        detail: `${sourceConfidence === "high" ? "Verified or curated public tag" : "Community-sourced public tag"}; source confidence is ${sourceConfidence}.`,
+      },
+      {
+        label: "Observed Deposit Direction",
         weight: 20,
         matched: true,
-        detail: `${vaspHops} hop${vaspHops > 1 ? "s" : ""} from the subject wallet on live chain data.`,
+        detail: `Live chain data shows value moving toward the attributed ${vaspKnown?.role === "deposit" ? "deposit wallet" : "service wallet"}.`,
       },
       {
         label: "Value Concentration",
-        weight: 15,
+        weight: 10,
         matched: share >= 20,
         detail: `${share}% of traced outbound value reaches this destination.`,
       },
@@ -608,16 +628,10 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
             : "Reached through an intermediary wallet, not a direct deposit.",
       },
       {
-        label: "Transaction Volume",
+        label: "Repeat Transfer Evidence",
         weight: 10,
-        matched: true,
-        detail: `${cps.find((c) => c.address === vaspAddress)?.txCount ?? "Multiple"} transfers observed on this edge.`,
-      },
-      {
-        label: "Cluster Confirmation",
-        weight: 5,
-        matched: false,
-        detail: "Co-spend clustering is not available without a commercial dataset.",
+        matched: (cps.find((c) => c.address.toLowerCase() === vaspAddress.toLowerCase())?.txCount ?? 0) > 1,
+        detail: `${cps.find((c) => c.address.toLowerCase() === vaspAddress.toLowerCase())?.txCount ?? 1} transfer(s) observed on the direct edge.`,
       },
     ];
     const confidence = Number(
@@ -632,7 +646,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       directDeposit: vaspDirect,
       depositAddress: vaspAddress,
       evidence,
-      narrative: `Live ${p.chain} data places ${vaspName} ${vaspHops} hop${vaspHops > 1 ? "s" : ""} from the subject wallet, carrying roughly ${share}% of traced outbound value. Confidence is derived from matched public address sets and observed transfer behaviour only — no commercial attribution dataset is used.`,
+      narrative: `Live ${p.chain} data shows outbound value reaching a publicly tagged ${vaspName} ${vaspHops} hop${vaspHops > 1 ? "s" : ""} from the subject wallet, carrying roughly ${share}% of traced outbound value. The ${sourceConfidence}-confidence label comes from ${vaspKnown?.source ?? "a public address dataset"}; the final score also measures direction, proximity, value concentration and repeat transfers.`,
     });
   }
 
@@ -643,7 +657,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     .map((t) => {
       const outbound = t.from.toLowerCase() === me;
       const other = outbound ? t.to : t.from;
-      const known = lookupKnown(other);
+      const known = lookupKnown(other, chain);
       const d = new Date(t.ts * 1000);
       return {
         date: d.toUTCString().slice(5, 16).toUpperCase(),
@@ -675,7 +689,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   const wallet: Wallet = {
     address: p.address,
     chain,
-    label: lookupKnown(p.address)?.name.toUpperCase() ?? "LIVE SUBJECT WALLET",
+    label: lookupKnown(p.address, chain)?.name.toUpperCase() ?? "LIVE SUBJECT WALLET",
     type: "Suspect",
     firstSeen: times.length ? iso(times[0]!) : p.fetchedAt,
     lastActive: times.length ? iso(times[times.length - 1]!) : p.fetchedAt,
