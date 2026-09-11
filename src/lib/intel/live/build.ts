@@ -593,7 +593,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     priority: o.priority,
     fir: o.fir,
     amountUsd,
-    summary: `Live ${p.chain} lookup of ${p.address}. ${p.transfers.length} transfers retrieved, ${cps.length} counterparties identified${vaspName ? `, nearest exchange ${vaspName} at ${vaspHops} hop(s)` : ", no exchange reached within the traced depth"}. Balances and transfers are real chain data; risk score, typologies and attribution confidence are estimated by TRACE-X rules.`,
+    summary: `Live ${p.chain} lookup of ${p.address}. ${p.transfers.length} transfers retrieved, ${cps.length} counterparties identified${vaspName ? `, nearest exchange ${vaspName} at ${vaspHops} hop(s)` : ", no exchange reached within the traced depth"}. Balances and transfers are real chain data; risk score, typologies and attribution confidence are estimated by Mudra Trace rules.`,
     notes: o.note
       ? [{ id: "n1", author: o.investigator, time: p.fetchedAt, body: o.note }]
       : [],

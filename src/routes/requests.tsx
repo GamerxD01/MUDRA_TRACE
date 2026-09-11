@@ -23,13 +23,13 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/requests")({
   head: () => ({
     meta: [
-      { title: "VASP Request Center — TRACE-X" },
+      { title: "VASP Request Center — Mudra Trace" },
       {
         name: "description",
         content:
           "Draft, export and transmit lawful disclosure and freeze requests to attributed virtual asset service providers via SAHYOG.",
       },
-      { property: "og:title", content: "TRACE-X VASP Request Center" },
+      { property: "og:title", content: "Mudra Trace VASP Request Center" },
       { property: "og:description", content: "Lawful disclosure and freeze request generator for LEAs." },
     ],
   }),
@@ -81,7 +81,7 @@ Transaction Hashes:
 ${hashes.map((h) => `  - ${h}`).join("\n")}
 Traced Value: ${usd(c.amountUsd)}
 VASP: ${top?.entityName ?? "—"} (deposit address ${top?.depositAddress ?? "—"})
-Attribution Confidence: ${top ? `${top.confidence}% (TRACE-X estimate)` : "—"}
+Attribution Confidence: ${top ? `${top.confidence}% (Mudra Trace estimate)` : "—"}
 Reason for Request: ${reasonText}
 Legal Reference: ${legal}
 Requested Information: ${requested}

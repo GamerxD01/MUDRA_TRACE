@@ -15,13 +15,13 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/risk")({
   head: () => ({
     meta: [
-      { title: "Risk & Typology Engine — TRACE-X" },
+      { title: "Risk & Typology Engine — Mudra Trace" },
       {
         name: "description",
         content:
           "Composite 0-100 risk scoring across seven categories with laundering typology detection: layering, peel chains, chain hopping and more.",
       },
-      { property: "og:title", content: "TRACE-X Risk & Typology Engine" },
+      { property: "og:title", content: "Mudra Trace Risk & Typology Engine" },
       { property: "og:description", content: "Explainable crypto risk scoring and laundering typology detection." },
     ],
   }),

@@ -21,13 +21,13 @@ import type { Transaction } from "@/lib/intel/types";
 export const Route = createFileRoute("/transactions")({
   head: () => ({
     meta: [
-      { title: "Transaction Explorer — TRACE-X" },
+      { title: "Transaction Explorer — Mudra Trace" },
       {
         name: "description",
         content:
           "Search, filter and export indexed blockchain transactions with entity labels, VASP tags and per-transaction risk scores.",
       },
-      { property: "og:title", content: "TRACE-X Transaction Explorer" },
+      { property: "og:title", content: "Mudra Trace Transaction Explorer" },
       { property: "og:description", content: "Indexed transactions with entity labels and risk scoring." },
     ],
   }),

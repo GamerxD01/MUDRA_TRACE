@@ -5,13 +5,13 @@ import { BulkIntake } from "@/components/intel/BulkIntake";
 export const Route = createFileRoute("/bulk")({
   head: () => ({
     meta: [
-      { title: "Bulk Wallet Intake — TRACE-X" },
+      { title: "Bulk Wallet Intake — Mudra Trace" },
       {
         name: "description",
         content:
-          "Feed an entire seizure list of wallet addresses into TRACE-X, trace them against live chain data and open a case for each.",
+          "Feed an entire seizure list of wallet addresses into Mudra Trace, trace them against live chain data and open a case for each.",
       },
-      { property: "og:title", content: "TRACE-X Bulk Wallet Intake" },
+      { property: "og:title", content: "Mudra Trace Bulk Wallet Intake" },
       {
         property: "og:description",
         content: "Trace dozens of suspect wallets in one batch with live chain data and VASP attribution.",

@@ -3,7 +3,7 @@ import type { Chain } from "./types";
 /**
  * Shared chain constants and formatting helpers.
  *
- * TRACE-X holds no seeded case, wallet, transaction or entity data: every
+ * Mudra Trace holds no seeded case, wallet, transaction or entity data: every
  * record in the product is retrieved live from a public chain API when an
  * officer runs a trace.
  */

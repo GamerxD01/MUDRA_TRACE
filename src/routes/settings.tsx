@@ -8,13 +8,13 @@ import { Switch } from "@/components/ui/switch";
 export const Route = createFileRoute("/settings")({
   head: () => ({
     meta: [
-      { title: "System Settings — TRACE-X" },
+      { title: "System Settings — Mudra Trace" },
       {
         name: "description",
         content:
-          "Configure attribution thresholds, risk weighting, alert rules and agency details for the TRACE-X investigation platform.",
+          "Configure attribution thresholds, risk weighting, alert rules and agency details for the Mudra Trace investigation platform.",
       },
-      { property: "og:title", content: "TRACE-X System Settings" },
+      { property: "og:title", content: "Mudra Trace System Settings" },
       { property: "og:description", content: "Attribution thresholds, risk weighting and agency configuration." },
     ],
   }),

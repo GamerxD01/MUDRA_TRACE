@@ -13,13 +13,13 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/investigations/")({
   head: () => ({
     meta: [
-      { title: "Investigations — TRACE-X Case Management" },
+      { title: "Investigations — Mudra Trace Case Management" },
       {
         name: "description",
         content:
           "Cryptocurrency investigation case register with risk scores, VASP attribution status and assigned investigators.",
       },
-      { property: "og:title", content: "TRACE-X Investigations" },
+      { property: "og:title", content: "Mudra Trace Investigations" },
       { property: "og:description", content: "Crypto case register with attribution and risk status." },
     ],
   }),

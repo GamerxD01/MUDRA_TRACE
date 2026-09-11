@@ -15,13 +15,13 @@ import { generateReportPdf } from "@/lib/intel/report-pdf";
 export const Route = createFileRoute("/reports")({
   head: () => ({
     meta: [
-      { title: "Investigation Reports — TRACE-X" },
+      { title: "Investigation Reports — Mudra Trace" },
       {
         name: "description",
         content:
           "Generate investigation-ready reports covering fund flow, attribution evidence, risk assessment, typologies and recommended action.",
       },
-      { property: "og:title", content: "TRACE-X Investigation Reports" },
+      { property: "og:title", content: "Mudra Trace Investigation Reports" },
       { property: "og:description", content: "Court-ready crypto investigation report generator." },
     ],
   }),
@@ -246,7 +246,7 @@ function Reports() {
                 (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved {utc(c.updated)}.
                 Balances, transfers and counterparties are as reported by those sources. Entity
                 attribution is matched against a curated public registry of exchange, mixer and bridge
-                addresses; attribution confidence, risk scores and typology detections are TRACE-X
+                addresses; attribution confidence, risk scores and typology detections are Mudra Trace
                 computations over that data, not third-party intelligence feeds. All timestamps UTC.
               </p>
             </Section>

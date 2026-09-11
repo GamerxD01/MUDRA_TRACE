@@ -79,14 +79,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "TRACE-X — Blockchain Intelligence & VASP Attribution" },
+      { title: "Mudra Trace — Blockchain Intelligence & VASP Attribution" },
       {
         name: "description",
         content:
           "Law-enforcement platform for tracing crypto fund flows, attributing wallets to VASPs and generating investigation-ready reports.",
       },
-      { name: "author", content: "TRACE-X" },
-      { property: "og:title", content: "TRACE-X — Blockchain Intelligence" },
+      { name: "author", content: "Mudra Trace" },
+      { property: "og:title", content: "Mudra Trace — Blockchain Intelligence" },
       {
         property: "og:description",
         content:

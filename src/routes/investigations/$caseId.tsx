@@ -32,12 +32,12 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/investigations/$caseId")({
   head: ({ params }) => ({
     meta: [
-      { title: `${params.caseId} — TRACE-X Case Workspace` },
+      { title: `${params.caseId} — Mudra Trace Case Workspace` },
       {
         name: "description",
         content: `Investigation workspace for ${params.caseId}: fund flow, entities, VASP attribution, risk scoring and disclosure requests.`,
       },
-      { property: "og:title", content: `${params.caseId} — TRACE-X` },
+      { property: "og:title", content: `${params.caseId} — Mudra Trace` },
       { property: "og:description", content: "Crypto investigation workspace with attribution evidence." },
     ],
   }),
