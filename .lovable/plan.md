@@ -1,33 +1,58 @@
-# Make the "Unattributed" caption honest
+# Nearest-VASP detail + honest hop distance
 
-## Why the two numbers disagree
+## Why "High 72" sits next to "Unattributed — below threshold"
 
-Risk (72) and attribution are measured from different things:
+Risk and attribution measure different things. Risk scores the wallet's own
+behaviour (value moved, speed, counterparty spread, sanctioned contacts).
+Attribution answers a separate question: did the traced path reach a *named*
+exchange address we could serve a request on? On this case no such address was
+reached, so there is no confidence figure at all — but the card still prints
+"below threshold", which wrongly implies an exchange was found and scored low.
 
-- Risk scores the wallet's own behaviour: value moved, rapid flows, counterparty
-  spread, sanctioned or high-risk contacts.
-- Attribution answers a separate question: did the traced path reach a known
-  exchange or service address we can name and serve a request on?
+## Why every wallet shows "— HOPS"
 
-In this case the trace never reached a tagged exchange within the traced depth, so
-there is no candidate VASP and no confidence number at all. The case screen then
-prints "below threshold", which wrongly suggests a VASP was found but scored too
-low. A dangerous wallet with no known exchange in its path is entirely normal.
+Confirmed in the tracing code:
 
-## Change
+- A hop distance is only recorded when a counterparty is in the known-address
+  list AND is tagged `hot` or `deposit` AND received value from the subject.
+  Exchanges that only *sent* funds to the subject, and tagged addresses with
+  other roles (bridge, swap, otc), are ignored entirely.
+- Second-hop expansion only follows the three largest *unattributed* outbound
+  counterparties, one level deep. Anything beyond that is invisible.
+- When nothing qualifies, the value is empty and the card renders a literal
+  "— HOPS", which reads like a bug rather than "no exchange reached".
 
-On the case detail screen (`src/routes/investigations/$caseId.tsx`, the "Attributed
-VASP" card), distinguish the two states instead of always saying "below threshold":
+## Changes
 
-- A named VASP with a score -> "NN% confidence" (unchanged).
-- No VASP reached -> "no exchange reached in traced path".
-- A VASP found but scored under the drafting floor -> "NN% — below drafting floor".
+1. Nearest-VASP card (case detail + wallet overview)
+   - When a candidate exchange exists: show its name, hop distance, value share
+     and confidence, with "below drafting floor" only when it genuinely scored
+     under the floor.
+   - When none exists: say "No exchange reached in traced path" instead of
+     "Unattributed — below threshold" and "— HOPS".
 
-Nothing else changes: no scoring, verdict, provider, layout or wording changes
-elsewhere.
+2. Truthful hop distance
+   - Record the nearest known VASP even when the only contact is inbound, or
+     when the role is bridge / swap / otc — labelled by direction and role so an
+     inbound-only or non-custodial contact is clearly not a deposit route.
+   - Keep the existing rule that only an outbound custodial deposit can support
+     a drafted request; the extra candidates are context, not grounds.
+   - Widen second-hop expansion from the top 3 outbound counterparties to the
+     top 5, so more real routes are found within the same one-level depth.
 
-## Optional follow-up
+3. Distance card copy
+   - Show "1 hop — direct deposit", "2 hops — via 1 intermediary", or
+     "Not reached within traced depth", instead of a bare dash and "HOPS".
 
-If you want, the same card can also show the nearest candidate exchange and its hop
-distance when one exists but is under the floor, so the analyst sees why it was not
-promoted. Say the word and I will include it.
+## Technical notes
+
+Files: `src/lib/intel/live/build.ts` (candidate collection, `vaspHops`,
+`vaspProximityHops`), `src/lib/intel/live/chain.functions.ts` (expansion
+breadth), `src/routes/wallet.tsx` and `src/routes/investigations/$caseId.tsx`
+(card rendering and captions). No change to verdict rules, drafting floor,
+scoring formulas, providers, PDF layout or visual design.
+
+## Verification
+
+Typecheck, production build, and a headless pass over a wallet that reaches an
+exchange and one that does not, confirming each card reads correctly.
