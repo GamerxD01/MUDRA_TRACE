@@ -347,6 +347,16 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
   const push = (points: number, reason: string, category: string) =>
     factors.push({ points, reason, category });
 
+  const sanctioned = cps.filter((c) => {
+    const t = threatOf(c.known);
+    return !!t && t !== "mixer";
+  });
+  if (sanctioned.length)
+    push(
+      Math.min(45, 30 + sanctioned.length * 5),
+      `Sanctioned / threat-ecosystem exposure (${sanctioned[0]!.known!.name})`,
+      "Counterparty Risk",
+    );
   const mixer = cps.find((c) => c.known?.role === "mixer");
   if (mixer) push(30, `Mixer interaction (${mixer.known!.name})`, "Laundering Risk");
   const bridge = cps.find((c) => c.known?.role === "bridge");
