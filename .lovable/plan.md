@@ -59,4 +59,5 @@ Sweep the app for anything still simulated or placeholder — labels, counts, sa
 - A trace touching one of the newly added exchange addresses (including an Indian exchange) shows the entity name, KYC posture and risk in wallet, transactions, graph, attribution and Entity Intelligence screens.
 - Track a wallet, run a manual check, confirm no error toast, that the record persists across reload, and that a real new movement appears in activity.
 - Health panel shows every supported chain connected.
+- A wallet with mixer or sanctioned exposure raises the matching typologies and a high-risk alert; an unattributed wallet reports its nearest VASP, hop count and path, and drafts the SAHYOG request against it.
 - Browser run over dashboard, investigations, case detail, graph, entities, bulk and reports with no console errors; TypeScript and build pass.
