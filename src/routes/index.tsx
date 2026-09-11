@@ -7,7 +7,7 @@ import { setActiveCase, useActiveCase, useAlerts, useCases, useFeed, useStats } 
 import { chainHealth } from "@/lib/intel/live/health.functions";
 import { workspaceStats } from "@/lib/intel/db";
 import { usd as usdFmt } from "@/lib/intel/format";
-import { Meter, Mono, PageHeader, Panel, RiskChip, StatTile, Tag } from "@/components/intel/primitives";
+import { CopyableAddress, Meter, Mono, PageHeader, Panel, RiskChip, StatTile, Tag } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
 import { EmptyState } from "@/components/intel/EmptyState";
 import { severityBg, statusTone, usd } from "@/lib/intel/format";
@@ -141,7 +141,7 @@ function CommandCenter() {
                       <div className="truncate text-xs text-muted-foreground">{c.type}</div>
                     </td>
                     <td className="px-4 py-2.5">
-                      <Mono className="text-muted-foreground">{shortAddr(c.primaryWallet, 10, 6)}</Mono>
+                      <CopyableAddress value={c.primaryWallet} head={10} tail={6} className="text-muted-foreground" />
                     </td>
                     <td className="px-4 py-2.5 text-xs">{c.chainPath ?? c.chain}</td>
                     <td className="px-4 py-2.5">

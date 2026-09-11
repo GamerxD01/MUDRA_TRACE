@@ -272,7 +272,7 @@ function Explorer() {
                     <Mono className="text-[0.6875rem] text-muted-foreground">{utc(t.timestamp)}</Mono>
                   </td>
                   <td className="px-4 py-2">
-                    <Mono className="text-primary">{shortAddr(t.hash, 10, 8)}</Mono>
+                    <CopyableAddress value={t.hash} head={10} tail={8} label="Transaction hash" className="text-primary" />
                   </td>
                   <td className="px-4 py-2">
                     <span className={t.direction === "IN" ? "text-low" : "text-high"}>{t.direction}</span>
