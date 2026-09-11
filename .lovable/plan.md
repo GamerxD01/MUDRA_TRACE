@@ -1,29 +1,36 @@
-# Expand VASP identification coverage
+# Expand and refine VASP intelligence
 
 ## Goal
-Significantly widen the set of real exchanges, custodians, and OTC services Mudra Trace can identify, without changing any working tracing, risk, tracking, cases, or report behavior.
+Increase Mudra Trace’s reliable Indian and international VASP coverage, then refine the existing investigation workflow against the full SAHYOG problem statement without breaking working features.
 
-## What will change
-- Build a reproducible VASP-only importer for:
+## VASP data expansion
+- Build a reproducible importer for named exchanges, custodians, OTC desks, deposit wallets, and hot-wallet clusters from:
   - `dawsbot/eth-labels`
-  - the relevant exchange/custodian files in `ImMike/crypto-wallet-address-labels`
+  - relevant files in `ImMike/crypto-wallet-address-labels`
   - maintained Etherscan-family label dumps, including `brianleect/etherscan-labels`
-- Normalize accepted records to: `address`, `chain`, `entity_name`, `entity_type`, `source`, `confidence`, and `date_added`.
-- Import only named VASPs: centralized exchanges, custodial services, and OTC desks. Generic unknown labels, unlabeled addresses, contracts unrelated to VASP attribution, and malformed addresses will be excluded.
+- Prioritize broad global coverage and every Indian VASP that the public datasets actually identify.
+- Normalize records to: `address`, `chain`, `entity_name`, `entity_type`, `source`, `confidence`, and `date_added`.
+- Accept only valid, meaningfully named addresses. Exclude blank, generic unknown, malformed, unsupported, and unrelated labels.
 - Mark explorer/verified tags as high confidence and community/aggregated sources as medium confidence.
-- De-duplicate by chain and normalized address against the current 7,197-address registry and all incoming sources.
-- Preserve existing records. Any duplicate with a different or more specific attribution will go into a review report rather than being overwritten.
-- Feed accepted additions through the existing address lookup so nearest-VASP attribution immediately benefits, while leaving its public API and existing classifications compatible.
+- De-duplicate by chain and normalized address against the current registry and all incoming sources.
+- Preserve existing records. Conflicting or more-specific duplicate labels will be written to a review report, never silently overwritten.
+
+## Attribution and investigation refinement
+- Keep the current live providers and workflows intact while verifying automatic address analysis across Bitcoin, Ethereum, Tron, BNB Chain, Solana, and Polygon.
+- Refine nearest-VASP ranking so direct deposits are prioritized, then shortest graph path, attribution confidence, and evidence quality.
+- Preserve classification for exchange clusters, hot/deposit wallets, mixers, bridges, DeFi routers, OTC desks, cross-chain services, and sanctioned/threat actors.
+- Verify that VASP tags and confidence are consistently shown in graph, attribution, transactions, reports, alerts, and SAHYOG request preparation.
+- Refine lawful-disclosure/freezing routing so the selected VASP and supporting path evidence flow into existing SAHYOG outputs.
+- Preserve existing fund-flow visualization, cross-chain mapping, risk scoring, laundering typologies, threat alerts, case analytics, wallet tracking, reports, and bulk analysis.
 
 ## Dataset safeguards
-- Every generated record will retain its source and import date; no guessed or fabricated addresses will be added.
-- Source revisions will be pinned in a manifest so the result is reproducible.
-- Maru92's 30.3M-address Bitcoin archive is not stored as raw GitHub CSV/JSON; its repository only links to an external 1 GB archive. Under the requested raw-GitHub-only rule, it will be documented as unavailable rather than falsely counted. If a trustworthy GitHub-hosted mirror exists, only its exchange records will be considered and marked historical (2010–2018).
-- Existing mixer, bridge, DEX, sanctions, threat, and risk intelligence will remain unchanged.
+- No guessed or fabricated addresses.
+- Every generated record retains its source and import date; source revisions are pinned for reproducibility.
+- Maru92’s Bitcoin archive is external to GitHub and not available as raw GitHub CSV/JSON. Under the requested rule it will not be falsely imported. A trustworthy GitHub-hosted mirror may be used only for named exchange/custodian records, marked historical (2010–2018).
+- Existing mixer, bridge, DEX, sanctions, threat, and risk intelligence remains unchanged unless a verified bug is found.
 
-## Outputs
-- Updated VASP data used by current live investigations.
-- Re-runnable import script and source manifest.
-- Summary with new VASP addresses by chain and VASP type, source totals, rejected rows, and conflicts.
-- List of newly discovered VASP entities not present in the existing entity registry.
-- Focused type and browser checks to confirm current workflows still work.
+## Verification and outputs
+- Re-runnable importer, pinned source manifest, normalized VASP data, conflict-review output, and import summary.
+- Actual new-address totals by chain and VASP type, source totals, rejected rows, and newly discovered VASP entities.
+- Focused checks of single-wallet analysis, nearest-VASP path evidence, bulk intake, graph, reports, alerts, and SAHYOG request preparation.
+- Document provider limitations honestly; unavailable data will never be replaced by demo or fabricated results.
