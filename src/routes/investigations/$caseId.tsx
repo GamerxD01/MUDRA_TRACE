@@ -495,7 +495,17 @@ function CaseWorkspace() {
                     <RiskChip score={n.risk} />
                   </div>
                   <div className="mt-2 text-sm font-semibold">{n.label}</div>
-                  <Mono className="text-muted-foreground">{n.sub}</Mono>
+                  {addressBook.get(n.sub) ? (
+                    <CopyableAddress
+                      value={addressBook.get(n.sub)!}
+                      head={12}
+                      tail={8}
+                      href={addressUrl(n.chain, addressBook.get(n.sub)!)}
+                      className="text-muted-foreground"
+                    />
+                  ) : (
+                    <Mono className="text-muted-foreground">{n.sub}</Mono>
+                  )}
                   <Link
                     to="/entities"
                     search={{ id: "" }}
