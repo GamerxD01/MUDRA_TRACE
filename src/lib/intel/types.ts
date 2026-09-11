@@ -133,6 +133,12 @@ export interface VaspCandidate {
   evidenceQuality: number;
   confidence: number;
   claim: Attribution["claim"];
+  /** Direction of the observed value flow relative to the subject wallet. */
+  direction?: "outbound" | "inbound";
+  /** Role of the tagged address (hot, deposit, bridge, swap, otc …). */
+  role?: string;
+  /** True only when the contact could ground a lawful request (outbound, custodial). */
+  servable?: boolean;
 }
 
 
