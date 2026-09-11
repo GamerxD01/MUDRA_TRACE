@@ -32,7 +32,7 @@ export const lookupWallet = createServerFn({ method: "POST" })
         for (const t of primary.transfers) {
           if (t.from.toLowerCase() !== me) continue;
           if (!t.to || t.to.toLowerCase() === me) continue;
-          if (lookupKnown(t.to)) continue;
+          if (lookupKnown(t.to, data.chain)) continue;
           const usd = t.asset === primary.asset ? t.value * primary.nativePriceUsd : t.value;
           totals.set(t.to, (totals.get(t.to) ?? 0) + usd);
         }

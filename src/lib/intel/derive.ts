@@ -34,7 +34,7 @@ export function deriveEntities(cases: BuiltLiveCase[]): Entity[] {
 
   for (const c of cases) {
     for (const t of c.transactions) {
-      const known = lookupKnown(t.counterparty);
+      const known = lookupKnown(t.counterparty, t.chain);
       if (!known) continue;
       let e = map.get(known.entityId);
       if (!e) {

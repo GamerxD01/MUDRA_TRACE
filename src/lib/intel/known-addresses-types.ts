@@ -1,4 +1,4 @@
-import type { EntityType } from "./types";
+import type { Chain, EntityType } from "./types";
 
 export type AddressRole =
   | "hot"
@@ -20,11 +20,18 @@ export interface KnownAddress {
   kyc: "STRONG" | "PARTIAL" | "NONE";
   /** free-text provenance note, used for sanctioned / threat listings */
   note?: string;
+  /** Public dataset supporting this attribution. */
+  source?: string;
+  /** Reliability of the public label, separate from graph evidence. */
+  confidence?: "high" | "medium";
+  dateAdded?: string;
+  chain?: Chain;
 }
 
 export interface KnownAddressGroup {
-  info: Omit<KnownAddress, "note">;
+  info: Omit<KnownAddress, "note" | "chain">;
   addresses: string[];
+  chain?: Chain;
 }
 
 export interface SanctionedAddressGroup {
