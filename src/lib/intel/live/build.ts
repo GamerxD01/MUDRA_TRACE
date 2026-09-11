@@ -269,7 +269,7 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
     const sibling = outgoing.find(
       (x) => x !== o && Math.abs(x.ts - o.ts) <= 600 && usdOf(x, p) > usd * 4,
     );
-    if (sibling && !lookupKnown(sibling.to)) peel += 1;
+    if (sibling && !lookupKnown(sibling.to, p.chain)) peel += 1;
   }
   if (peel >= 3) {
     out.push({

@@ -1,6 +1,7 @@
 import { LABELLED_GROUPS } from "./known-addresses.generated";
 import { SANCTIONED_GROUPS } from "./sanctioned-addresses.generated";
 import type { AddressRole, KnownAddress } from "./known-addresses-types";
+import type { Chain } from "./types";
 
 export type { KnownAddress, AddressRole } from "./known-addresses-types";
 
@@ -81,6 +82,7 @@ add(
     "TQrY8tryqsYVnoPZerV6TmDfeHNiVUZQ63",
   ],
   { name: "Binance", entityId: "binance", type: "VASP", role: "hot", risk: 20, kyc: "STRONG" },
+  "Tron",
 );
 
 add(["THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC", "TSSMHYeV2uE9qYH95DqyoCuNCzEL1NvU3S"], {
@@ -90,7 +92,7 @@ add(["THPvaUhoh2Qn2y9THCZML3H815hhFhn5YC", "TSSMHYeV2uE9qYH95DqyoCuNCzEL1NvU3S"]
   role: "hot",
   risk: 34,
   kyc: "PARTIAL",
-});
+}, "Tron");
 
 add(["TXFBqBbqJommqZf7BV8NNYzePh97UmJodJ", "TJDENsfBJs4RFETt1X1W8wMDc8M5XnJhCe"], {
   name: "Poloniex",
@@ -99,7 +101,7 @@ add(["TXFBqBbqJommqZf7BV8NNYzePh97UmJodJ", "TJDENsfBJs4RFETt1X1W8wMDc8M5XnJhCe"]
   role: "hot",
   risk: 36,
   kyc: "PARTIAL",
-});
+}, "Tron");
 
 add(["TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"], {
   name: "Tether USDT (TRC-20 contract)",
@@ -108,7 +110,7 @@ add(["TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"], {
   role: "defi",
   risk: 10,
   kyc: "STRONG",
-});
+}, "Tron");
 
 export const KNOWN_ADDRESSES = RAW;
 
