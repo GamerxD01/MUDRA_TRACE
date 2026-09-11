@@ -241,23 +241,25 @@ export async function generateReportPdf(
   if (entities.length) bullets(ctx, entities, c.id);
   else para(ctx, "No counterparty entities were resolved from the known-address registry.", c.id);
 
-  heading(ctx, "6. VASP attribution", c.id);
+  heading(ctx, "6. Primary respondent VASP", c.id);
   if (top) {
     table(
       ctx,
       [
-        ["Recommended VASP", top.entityName],
+        ["Primary respondent VASP", top.entityName],
         ["Confidence", `${top.confidence}%`],
         ["Hop distance", String(top.hops)],
         ["Direct deposit", top.directDeposit],
+        ["Claim", top.claim.replace("_", " ")],
         ["Deposit address", top.depositAddress],
       ],
       c.id,
     );
     para(ctx, top.narrative, c.id);
   } else {
-    para(ctx, "No attribution above threshold.", c.id);
+    para(ctx, "No candidate VASP exceeded the attribution threshold.", c.id);
   }
+
 
   heading(ctx, "7. Risk assessment", c.id);
   table(
