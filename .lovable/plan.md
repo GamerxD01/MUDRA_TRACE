@@ -42,5 +42,6 @@ Additive only. Live providers, attribution scoring math, visual design, PDF layo
 
 ## Technical notes
 - New table `attribution_reviews` (flagged address, chain, entity, predicted confidence, verdict, note, source URL, timestamp) with the same open access policy as existing tables.
-- New files: `src/lib/intel/measurement/{wilson.ts,heuristics.ts,recall.ts}`, `src/lib/intel/verdict.ts`, `src/routes/compliance.tsx`, `src/routes/measurement.tsx`; sidebar entries added under an Assurance group.
-- Verify: all six chains still trace, the gate blocks a low-confidence draft, bridge and swap render distinctly, both new routes render accurate states, build passes, no console errors.
+- New files: `src/lib/intel/measurement/{wilson.ts,heuristics.ts,recall.ts}`, `src/lib/intel/verdict.ts`, `src/routes/measurement.tsx`.
+- Add a Measurement entry to the sidebar under an Assurance group.
+- Verify: all six chains still trace, the gate blocks a low-confidence draft, bridge and swap render distinctly, `/measurement` renders accurately, build passes, no console errors.
