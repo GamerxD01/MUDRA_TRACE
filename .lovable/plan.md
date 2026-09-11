@@ -1,50 +1,53 @@
-# Expand VASP / custodian attribution list
+# Expand VASP coverage (incl. Indian exchanges) + fix live tracking
 
-The curated `known-addresses.ts` currently covers Binance, Coinbase, Kraken, OKX, Bybit, HTX, Gate.io, KuCoin, Gemini, Poloniex, Tornado Cash, generic cross-chain bridges, DEX routers, Tether USDT (TRC-20), and generic Binance/HTX on Tron.
+Two parts: widen the attribution list so far more exchanges/custodians get named in traces, and fix the live wallet-tracking failures so every feature runs on real chain data.
 
-This work adds more major centralized exchanges and stablecoin custodians whose hot / treasury addresses are publicly documented, so live traces can attribute flows to them and compute proximity risk.
+## 1. Much wider VASP / custodian attribution
 
-## What will be added
+Today the curated list covers Binance, Coinbase, Kraken, OKX, Bybit, HTX, Gate.io, KuCoin, Gemini, Poloniex, Tornado Cash, generic bridges, DEX routers and Tether TRC-20.
 
-- Additional **EVM mainnet** exchange hot/deposit wallets:
-  - Crypto.com
-  - Bitfinex
-  - Bitstamp
-  - MEXC
-  - LBank
-  - WhiteBIT
-  - Upbit
-  - Deribit
-  - Bithumb
-- Stablecoin / custodial treasury addresses:
-  - Tether Treasury (Ethereum)
-  - Circle USDC Treasury / Mint (Ethereum)
-- Where reliable public addresses exist for the same entity on **Tron**, add them there too.
-- Self-custodial wallets such as Trust Wallet, MetaMask, and Phantom do not publish fixed service addresses, so they cannot be attributed this way; they will be listed as an explanation in the UI copy instead.
+Expand it substantially:
 
-## What will not change
+**Global exchanges / custodians (EVM + Tron where public):**
+Crypto.com, Bitfinex, Bitstamp, MEXC, Upbit, Bithumb, Korbit, Coinone, Deribit, BitMEX, Bitget, LBank, WhiteBIT, BingX, Phemex, XT.com, CoinEx, BtcTurk, Luno, Bitso, Robinhood, Revolut, Nexo, Wintermute/Cumberland-style OTC desks.
 
-- No schema migration is required; attribution is a runtime lookup in `src/lib/intel/known-addresses.ts`.
-- The existing risk/KYC metadata shape (`risk`, `kyc`, `role`, `type`, `entityId`) stays the same.
-- Demo/seeded data remains removed; all attribution still comes from the curated list applied to live chain data.
+**Indian VASPs (FIU-IND registered where public addresses exist):**
+WazirX, CoinDCX, ZebPay, Bitbns, Giottus, Unocoin, CoinSwitch Kuber, Mudrex, Krypto, BuyUcoin, Zebpay treasury, plus Binance/KuCoin India-facing deposit clusters where documented.
 
-## Steps
+**Stablecoin / issuer treasuries:** Tether Treasury, Circle USDC mint/treasury, Binance-Peg issuers.
 
-1. Research and collect public attribution addresses from curated sources (exchange transparency reports, Etherscan entity tags, open attribution repositories such as `eth-labels` / `graphsense-tagpacks` / official exchange proof-of-reserves pages).
-2. Validate each address format for Ethereum/Tron and de-duplicate against addresses already in `known-addresses.ts`.
-3. Add the new address groups to `src/lib/intel/known-addresses.ts` with appropriate `name`, `entityId`, `type: "VASP" | "Custodial Wallet"`, `role: "hot" | "deposit"`, `risk`, and `kyc` values consistent with existing entries.
-4. Update `lookupKnown` if any non-EVM case-normalization is needed for the new addresses.
-5. Add a short comment block in `known-addresses.ts` listing sources and last-updated date.
-6. Verify a live trace that touches one of the newly-added exchange deposit addresses shows the correct entity name, evidence, and risk in:
-   - Wallet / case summary
-   - Transactions table
-   - Graph node labels
-   - Entity Intelligence list
-7. Run TypeScript check and a smoke Playwright run on the dashboard and a live trace result page.
-8. Update any user-facing copy that claims the system cannot identify certain exchanges if it now can.
+**Mixers / high risk:** additional Tornado Cash router and relayer addresses, Sinbad/Blender-style sanctioned services, ChipMixer where published.
 
-## Acceptance
+**Bridges:** name them individually instead of one generic label — Wormhole, Multichain, Stargate, Polygon PoS bridge, Arbitrum/Optimism gateways, Across, Synapse.
 
-- `known-addresses.ts` contains at least the new entities above with verified public addresses.
-- A live trace that has a counterparty matching one of the new addresses displays the entity name and correct risk/KYC metadata.
-- Build and browser smoke tests pass with no console errors.
+Only addresses with a verifiable public source get added (official exchange proof-of-reserves pages, Etherscan public entity tags, OFAC SDN crypto listings, open attribution repositories). Each group carries a source comment.
+
+Note: Trust Wallet, MetaMask and Phantom are self-custodial software wallets with no fixed service addresses, so they cannot be attributed by address. The UI will say this explicitly instead of implying coverage.
+
+Attribution stays a runtime lookup — no database migration needed.
+
+## 2. Fix live wallet tracking
+
+Problems to address:
+
+- Tracking a wallet whose case is not yet saved fails against the database (case reference required). Ensure the case exists before the tracking record is written, and surface a clear message if it does not.
+- "Tracking is not available for <chain>" fires for counterparty nodes whose chain is unknown or for BNB Chain. Inherit the case chain when a node has none, and hide/disable the track control with an explanation instead of an error toast for genuinely unsupported chains.
+- Database write errors are currently swallowed, so tracking silently stops persisting. Report failures and retry.
+- First-check cutoff uses the moment of tracking, which can miss or duplicate movements. Use the latest observed transfer timestamp as the baseline and de-duplicate by transaction hash.
+- Manual "check now" and the 60-second sweep should report per-wallet provider errors (rate limit, unsupported chain) rather than failing silently.
+
+## 3. BNB Chain
+
+BNB is the only chain reporting OFFLINE — the current Etherscan key's plan does not include chain 56. Add a public BNB fallback provider (public BSC RPC plus a free explorer API) so BNB traces work without a paid plan, and keep the health panel honest about which provider is serving it.
+
+## 4. Real-data audit
+
+Sweep the app for anything still simulated or placeholder — labels, counts, sample text, fallback values — and either wire it to live data or remove it. Confirm all screens render correctly with zero cases (empty state) and with a large live trace.
+
+## Verification
+
+- Live traces on Ethereum, Polygon, Bitcoin, Tron, Solana and BNB return real balances, transfers, counterparties and graph.
+- A trace touching one of the newly added exchange addresses (including an Indian exchange) shows the entity name, KYC posture and risk in wallet, transactions, graph, attribution and Entity Intelligence screens.
+- Track a wallet, run a manual check, confirm no error toast, that the record persists across reload, and that a real new movement appears in activity.
+- Health panel shows every supported chain connected.
+- Browser run over dashboard, investigations, case detail, graph, entities, bulk and reports with no console errors; TypeScript and build pass.
