@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { shortAddr } from "@/lib/intel/data";
 import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
-import { Meter, Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
+import { CopyableAddress, Meter, Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
 import { EmptyState } from "@/components/intel/EmptyState";
 import { cn } from "@/lib/utils";
@@ -96,7 +96,9 @@ function AttributionPage() {
                 <Meter value={a.confidence} />
               </div>
               <div className="mono mt-2 text-xs text-muted-foreground">
-                Deposit address {shortAddr(a.depositAddress, 14, 8)} · matched evidence weight{" "}
+                Deposit address{" "}
+                <CopyableAddress value={a.depositAddress} head={14} tail={8} /> · matched evidence
+                weight{" "}
                 {matchedWeight}%
               </div>
 

@@ -210,7 +210,10 @@ function WalletIntel() {
 
         <TabsContent value="overview" className="mt-4 grid gap-5 lg:grid-cols-3">
           <Panel title="Wallet facts" className="lg:col-span-1">
-            <KeyValue k="Address" v={<Mono>{shortAddr(wallet.address, 12, 8)}</Mono>} />
+            <KeyValue
+              k="Address"
+              v={<CopyableAddress value={wallet.address} head={12} tail={8} href={addressUrl(wallet.chain, wallet.address)} />}
+            />
             <KeyValue k="Network" v={wallet.chain} />
             <KeyValue k="First seen" v={<Mono>{utc(wallet.firstSeen)}</Mono>} />
             <KeyValue k="Last active" v={<Mono>{utc(wallet.lastActive)}</Mono>} />
@@ -455,7 +458,7 @@ function WalletIntel() {
                       </td>
                       <td className="px-4 py-2.5 text-xs font-medium">{c.entityName}</td>
                       <td className="px-4 py-2.5">
-                        <Mono className="text-[0.625rem]">{shortAddr(c.depositAddress, 12, 8)}</Mono>
+                        <CopyableAddress value={c.depositAddress} head={12} tail={8} className="text-[0.625rem]" />
                       </td>
                       <td className="px-4 py-2.5">
                         <Mono>{c.hops}</Mono>
@@ -508,7 +511,7 @@ function TxTable({ rows }: { rows: Transaction[] }) {
                   <Mono className="text-[0.6875rem] text-muted-foreground">{utc(t.timestamp)}</Mono>
                 </td>
                 <td className="px-4 py-2">
-                  <Mono className="text-primary">{shortAddr(t.hash, 10, 6)}</Mono>
+                  <CopyableAddress value={t.hash} head={10} tail={6} label="Transaction hash" href={txUrl(wallet.chain, t.hash)} className="text-primary" />
                 </td>
                 <td className="px-4 py-2 text-xs">{t.counterpartyLabel}</td>
                 <td className="px-4 py-2">

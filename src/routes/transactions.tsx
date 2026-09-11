@@ -7,7 +7,7 @@ import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
 import { caseStats, fetchAllTransactions, queryTransactions, type CaseStats } from "@/lib/intel/db";
 import { EmptyState } from "@/components/intel/EmptyState";
 import { txUrl } from "@/lib/intel/explorer";
-import { Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
+import { CopyableAddress, Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
 import { usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import {
@@ -279,9 +279,12 @@ function Explorer() {
                   </td>
                   <td className="px-4 py-2 text-xs">
                     <div>{t.counterpartyLabel}</div>
-                    <Mono className="text-[0.625rem] text-muted-foreground">
-                      {shortAddr(t.counterparty, 8, 6)}
-                    </Mono>
+                    <CopyableAddress
+                      value={t.counterparty}
+                      head={8}
+                      tail={6}
+                      className="text-[0.625rem] text-muted-foreground"
+                    />
                   </td>
                   <td className="px-4 py-2">
                     <Mono>
