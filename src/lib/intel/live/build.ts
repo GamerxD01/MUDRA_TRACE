@@ -12,7 +12,14 @@ import type {
   Typology,
   Wallet,
 } from "../types";
-import { lookupKnown, type KnownAddress } from "../known-addresses";
+import {
+  lookupKnown,
+  threatOf,
+  THREAT_LABEL,
+  type KnownAddress,
+  type ThreatCategory,
+} from "../known-addresses";
+import { usd as fmtUsd } from "../format";
 import type { LiveTrace, LiveTransfer, LiveWalletPayload } from "./types";
 
 const STABLES = new Set(["USDT", "USDC", "DAI", "BUSD", "TUSD", "FDUSD", "USDD", "PYUSD"]);
