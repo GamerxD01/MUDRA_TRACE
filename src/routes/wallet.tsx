@@ -416,7 +416,7 @@ function WalletIntel() {
 
         <TabsContent value="candidates" className="mt-4">
           <Panel title="Ranked VASP candidates" bodyClassName="p-0">
-            {activeCase.vaspCandidates.length === 0 ? (
+            {vaspCandidates.length === 0 ? (
               <p className="p-4 text-sm text-muted-foreground">No VASP candidates found.</p>
             ) : (
               <table className="w-full text-sm">
@@ -432,7 +432,7 @@ function WalletIntel() {
                   </tr>
                 </thead>
                 <tbody>
-                  {activeCase.vaspCandidates.map((c, i) => (
+                  {vaspCandidates.map((c, i) => (
                     <tr key={c.depositAddress} className="border-b border-border/50 last:border-0 hover:bg-surface/60">
                       <td className="px-4 py-2.5">
                         <Mono>{i + 1}</Mono>
