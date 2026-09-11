@@ -30,6 +30,7 @@ import {
 } from "@/lib/intel/store";
 import { CommandPalette } from "@/components/intel/CommandPalette";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
+import mudraLogo from "@/assets/mudra-logo.png";
 
 const NAV = [
   {
@@ -82,10 +83,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside className="sticky top-0 flex h-screen w-[248px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
         <div className="flex items-center gap-2.5 border-b border-sidebar-border px-4 py-3.5">
           <div className="grid size-8 place-items-center rounded-sm border border-primary/50 bg-primary/10">
-            <Network className="size-4 text-primary" />
+            <img src={mudraLogo} alt="Mudra Trace logo" className="size-5 object-contain" />
           </div>
           <div className="leading-tight">
-            <div className="text-sm font-semibold tracking-[0.18em]">Mudra Trace</div>
+            <div className="text-sm font-semibold tracking-[0.18em]">MUDRA TRACE</div>
             <div className="text-[0.5625rem] tracking-[0.12em] text-muted-foreground uppercase">
               VASP Attribution Engine
             </div>
