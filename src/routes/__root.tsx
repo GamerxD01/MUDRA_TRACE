@@ -87,7 +87,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { name: "author", content: "Mudra Trace" },
       { property: "og:title", content: "Mudra Trace — Blockchain Intelligence" },
-      { property: "og:image", content: "/favicon.png" },
       {
         property: "og:description",
         content:
