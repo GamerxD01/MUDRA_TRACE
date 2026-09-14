@@ -549,7 +549,16 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
       let from = top?.[0] ?? "coinbase";
       if (top) {
         const cid = clusters.get(top[0].toLowerCase());
-        if (cid) from = `cluster:${cid}`;
+        if (cid) {
+          // Use the first known member of the source cluster as the from address.
+          for (const [addr, addrCid] of clusters.entries()) {
+            if (addrCid === cid && lookupKnown(addr, "Bitcoin")) {
+              from = addr;
+              break;
+            }
+          }
+          if (from === top[0]) from = cid;
+        }
       }
       transfers.push({
         hash,
