@@ -407,12 +407,44 @@ export function walletForAddress(address: string): Wallet | undefined {
 
 const EMPTY: never[] = [];
 
+/**
+ * Derivations (alerts, entities, stats, feed) are pure functions of the
+ * caseload. Cache each against the store version so a re-render — of which
+ * there are many, the sidebar alone renders on every page — reuses the last
+ * result instead of walking every ledger again.
+ */
+function memoByVersion<T>(fn: () => T): () => T {
+  let seen = -1;
+  let value: T;
+  return () => {
+    if (seen !== version) {
+      value = fn();
+      seen = version;
+    }
+    return value;
+  };
+}
+
+const EMPTY_ENTITIES = deriveEntities([]);
+const EMPTY_ATTRIBUTIONS = deriveAttributions([]);
+const EMPTY_FEED = deriveFeed([]);
+
+const memoInvestigations = memoByVersion(() => liveCases.map((c) => c.investigation));
+const memoEntities = memoByVersion(() => deriveEntities(liveCases));
+const memoAttributions = memoByVersion(() => deriveAttributions(liveCases));
+const memoFeed = memoByVersion(() => deriveFeed(liveCases));
+const memoAllTx = memoByVersion(() => allTransactions(liveCases));
+const memoAlerts = memoByVersion(() => {
+  const set = new Set(acks);
+  return deriveAlerts(liveCases).map((a) => ({ ...a, ack: set.has(a.id) }));
+});
+
 export function useLiveCases(): BuiltLiveCase[] {
   return useSsr() ? EMPTY : liveCases;
 }
 
 export function useCases(): Investigation[] {
-  return useLiveCases().map((c) => c.investigation);
+  return useLiveCases() === EMPTY ? EMPTY : memoInvestigations();
 }
 
 export function useActiveCaseId(): string | null {
