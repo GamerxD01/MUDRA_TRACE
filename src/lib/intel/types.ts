@@ -188,6 +188,14 @@ export interface CaseGraph {
   vaspPath: string[];
 }
 
+export interface TypologyEvidence {
+  signalId: string;
+  reason: string;
+  fatfCategory: string;
+  source: string;
+  points: number;
+}
+
 export interface Typology {
   id: string;
   name: string;
@@ -195,6 +203,8 @@ export interface Typology {
   severity: RiskBand;
   evidence: string;
   detail: string;
+  /** Per-signal contributions used for the evidence-basis disclosure. */
+  evidenceBasis?: TypologyEvidence[];
 }
 
 export interface RiskFactor {
