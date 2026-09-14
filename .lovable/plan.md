@@ -1,29 +1,74 @@
-# Finish the missing pieces from the last change
+# Speed-up pass: why it feels slow, and what to fix
 
-I checked the code. Most of the last round did land: the "Where the funds landed" panel is on the case Overview, and copy buttons exist on addresses in cases, wallets, transactions, attribution, the dashboard and wallet tracking. Two things did not land, which is likely what you noticed.
+## What I checked
 
-## 1. The back link is missing
+Your database is tiny right now: 1 saved case, 250 transfers, 0 requests. So the
+slowness is not the amount of data — it comes from three things:
 
-The "Back to investigations" link was never added to the case page (the icon for it was imported but never used). Add it above the case title so an open case can be left and another picked without the browser back button.
+1. **Everything is recalculated on every screen update.** Alerts, entities,
+   attributions, statistics and the feed are recomputed from scratch on every
+   render, including inside the left sidebar, which is present on every page.
+   Any small change (a toast, a tracker tick, a status change) re-runs all of it
+   for the whole app.
+2. **Heavy pieces load up front.** The PDF engine, the charting library and the
+   fund-flow graph are pulled in with the pages that mention them instead of
+   only when actually used, so the first paint of those pages waits on them.
+3. **Every page waits for the full caseload before showing anything.** On load,
+   the app fetches cases, ledgers, notes, requests, acknowledgements and tracked
+   wallets, and screens stay blank until all of it lands. Running a new trace is
+   also genuinely slow because it queries the public chain providers for the
+   wallet plus five onward counterparties — that part can't be made instant, but
+   it can show honest progress instead of appearing frozen.
 
-## 2. Addresses still not copyable in three places
+## What I will change
 
-- Search (command palette): wallet addresses and transaction hashes are still plain shortened text.
-- Copilot answers: the deposit address is buried inside a sentence, so it cannot be copied in full.
-- Report preview: the disclosure-request paragraph shows a shortened deposit address with no way to copy it.
+### 1. Stop recomputing derived data
+- Cache each derived view (alerts, entities, attributions, feed, stats, all
+  transactions) against the store's version counter, so a re-render reuses the
+  last result unless the caseload actually changed.
+- Give the sidebar a cheap subscription (open-alert count and case count only)
+  instead of full alert derivation on every page.
 
-For each, keep the wording and layout as-is and surface the full address with the same copy control used elsewhere. In Copilot and the report, the address moves to its own small evidence line under the sentence rather than being wedged into the prose.
+### 2. Load heavy parts only when needed
+- Load the PDF engine on demand when the user presses Export, not with the
+  Reports page.
+- Lazy-load the fund-flow graph and chart-based panels so pages paint first and
+  the visual fills in a moment later, with a placeholder of the same height so
+  nothing jumps.
 
-## 3. Hop distance on the destination panel
+### 3. Make loading feel immediate
+- Show skeleton rows/cards while the caseload is loading instead of an empty
+  screen, on the command centre, investigations, wallet, transactions, reports
+  and requests.
+- Load the caseload list first and pull per-case ledger samples right after, so
+  the case list appears without waiting on transfers.
+- Add link prefetching on hover for sidebar navigation so page switches are
+  instant.
 
-The panel currently shows value received and transfer count but not how many hops each end wallet sits from the subject wallet, which the previous plan called for. Add that where the traced path gives it, and leave it out for wallets where it is unknown rather than guessing.
+### 4. Calm the background tracker
+- Keep the 60-second check, but skip it while the tab is hidden and resume on
+  focus.
+- When a tracked wallet moves, update the case in place instead of re-saving the
+  entire ledger (delete-and-reinsert of every row) on each detection.
 
-## If it still looks unchanged for you
+### 5. Show progress on a new trace
+- While a trace runs, show staged progress ("querying chain", "expanding
+  counterparties", "scoring") so the wait is visible rather than a frozen
+  button.
 
-If after this you still see the old screens, it is a stale cached page rather than the code — a hard refresh of the preview tab will pick it up. Tell me which screen looks wrong and I will check that one specifically.
+## Out of scope
+No change to tracing logic, risk scoring, verdict rules, drafting floor,
+attribution maths, data providers, PDF layout, visual design, routes or
+authentication. This is purely performance and loading feedback.
 
 ## Technical notes
-
-- `src/routes/investigations/$caseId.tsx`: add `<Link to="/investigations">` with the already-imported `ArrowLeft` above `PageHeader`; extend `destinations` with hop distance derived from the case graph (BFS from the subject node), rendered only when resolvable.
-- `src/components/intel/CommandPalette.tsx`, `src/components/intel/Copilot.tsx`, `src/routes/reports.tsx`: replace remaining `shortAddr(...)` renders with `CopyableAddress`; in the palette, stop click propagation so copying does not select the command item.
-- No changes to tracing logic, scoring, verdicts, providers or PDF layout.
+- Memoise `derive*` in `src/lib/intel/derive.ts` behind a version-keyed cache in
+  `src/lib/intel/store.ts`; add narrow selector hooks (`useOpenAlertCount`,
+  `useCaseCount`) for `AppShell`.
+- `React.lazy` + `Suspense` for `FlowGraph` in `/graph`, `/reports`,
+  `/investigations/$caseId`; dynamic `import("jspdf")` inside
+  `src/lib/intel/report-pdf.ts` export path.
+- Split `hydrateLiveCases` into a cases-first pass, then ledger samples; keep
+  `loadCases`'s per-case sample query but emit after the case list resolves.
+- Add `document.visibilityState` gating to the poll timer in `store.ts`.
+- Add `preload="intent"` to sidebar `Link`s.
