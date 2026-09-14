@@ -147,6 +147,8 @@ export interface LiveWalletPayload {
   truncated: boolean;
   fetchedAt: string;
   explorer: string;
+  /** Bitcoin-only: address -> cluster id from common-input-ownership grouping. */
+  clusters?: Record<string, string>;
 }
 
 /** Iterative bounded trace result. The primary wallet is at depth 0; every
