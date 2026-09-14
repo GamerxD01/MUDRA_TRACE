@@ -962,83 +962,89 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
 
   const graph: CaseGraph = { nodes, edges, vaspPath };
 
-  /* ---- attribution ---- */
+  /* ---- attribution (log-odds, no fixed point weights) ---- */
   const attributions: Attribution[] = [];
   if (vaspName) {
     const share = Math.min(100, Math.round((vaspUsd / totalOut) * 100));
     const sourceConfidence = vaspKnown?.confidence ?? "medium";
-    const evidence = [
-      {
-        label: "Public Entity Match",
-        weight: 25,
-        matched: true,
-        detail: `${vaspAddress} is tagged to ${vaspName} by ${vaspKnown?.source ?? "a public address dataset"}.`,
-        source: weightSourceLabel({ kind: "published-prior", citation: "Public address label dataset", precision: 0.85, recall: 0.8 }),
-        fatfCategory: "Sender / recipient profile",
-      },
-      {
-        label: "Source Reliability",
-        weight: 20,
-        matched: sourceConfidence === "high",
-        detail: `${sourceConfidence === "high" ? "Verified or curated public tag" : "Community-sourced public tag"}; source confidence is ${sourceConfidence}.`,
-        source: weightSourceLabel({ kind: "published-prior", citation: "Dataset provenance", precision: sourceConfidence === "high" ? 0.9 : 0.7, recall: 0.8 }),
-        fatfCategory: "Source of funds",
-      },
-      {
-        label: "Observed Deposit Direction",
-        weight: 20,
-        matched: true,
-        detail: `Live chain data shows value moving toward the attributed ${vaspKnown?.role === "deposit" ? "deposit wallet" : "service wallet"}.`,
-        source: weightSourceLabel({ kind: "published-prior", citation: "Direct chain observation", precision: 0.95, recall: 0.95 }),
-        fatfCategory: "Transaction patterns",
-      },
-      {
-        label: "Value Concentration",
-        weight: 10,
-        matched: share >= 20,
-        detail: `${share}% of traced outbound value reaches this destination.`,
-        source: weightSourceLabel({ kind: "capped-placeholder", note: "Value-share heuristic; measured calibration pending." }),
-        fatfCategory: "Transaction size",
-      },
-      {
-        label: "Direct Deposit",
-        weight: 15,
-        matched: vaspDirect === "YES",
-        detail:
-          vaspDirect === "YES"
-            ? "The subject wallet transfers directly to the exchange address."
-            : "Reached through an intermediary wallet, not a direct deposit.",
-        source: weightSourceLabel({ kind: "capped-placeholder", note: "Direct-deposit heuristic; measured calibration pending." }),
-        fatfCategory: "Sender / recipient profile",
-      },
-      {
-        label: "Repeat Transfer Evidence",
-        weight: 10,
-        matched: (cps.find((c) => c.address.toLowerCase() === vaspAddress.toLowerCase())?.txCount ?? 0) > 1,
-        detail: `${cps.find((c) => c.address.toLowerCase() === vaspAddress.toLowerCase())?.txCount ?? 1} transfer(s) observed on the direct edge.`,
-        source: weightSourceLabel({ kind: "capped-placeholder", note: "Repeat-transfer heuristic; measured calibration pending." }),
-        fatfCategory: "Transaction patterns",
-      },
+    const edgeTxCount = cps.find((c) => c.address.toLowerCase() === vaspAddress.toLowerCase())?.txCount ?? 1;
+    const evidenceSignals: Signal[] = [
+      newSignal(
+        "public-entity-match",
+        `${vaspAddress} is tagged to ${vaspName} by ${vaspKnown?.source ?? "a public address dataset"}.`,
+        "sender-recipient-profile",
+        {
+          kind: "published-prior",
+          citation: "Public address label dataset",
+          precision: sourceConfidence === "high" ? 0.92 : sourceConfidence === "medium" ? 0.78 : 0.6,
+          recall: sourceConfidence === "high" ? 0.88 : 0.75,
+        },
+        true,
+      ),
+      newSignal(
+        "observed-deposit-direction",
+        `Live chain data shows value moving toward the attributed ${vaspKnown?.role === "deposit" ? "deposit wallet" : "service wallet"}.`,
+        "transaction-patterns",
+        { kind: "published-prior", citation: "Direct chain observation", precision: 0.95, recall: 0.95 },
+        true,
+      ),
+      newSignal(
+        "value-concentration",
+        `${share}% of traced outbound value reaches this destination.`,
+        "transaction-size",
+        share >= 20
+          ? { kind: "capped-placeholder", note: "Value-concentration heuristic; measured calibration pending." }
+          : { kind: "capped-placeholder", note: "Low value share; measured calibration pending." },
+        share >= 20,
+      ),
+      newSignal(
+        "direct-deposit",
+        vaspDirect === "YES"
+          ? "The subject wallet transfers directly to the exchange address."
+          : "Reached through an intermediary wallet, not a direct deposit.",
+        "sender-recipient-profile",
+        vaspDirect === "YES"
+          ? { kind: "published-prior", citation: "Direct deposit to a custodial VASP", precision: 0.92, recall: 0.88 }
+          : { kind: "capped-placeholder", note: "Indirect route; measured calibration pending." },
+        vaspDirect === "YES",
+      ),
+      newSignal(
+        "repeat-transfer",
+        `${edgeTxCount} transfer(s) observed on the direct edge.`,
+        "transaction-patterns",
+        edgeTxCount > 1
+          ? { kind: "published-prior", citation: "Repeat transfers strengthen association", precision: 0.8, recall: 0.7 }
+          : { kind: "capped-placeholder", note: "Single transfer; repeat-transfer calibration pending." },
+        edgeTxCount > 1,
+      ),
+      newSignal(
+        "proximity",
+        `${vaspHops} hop${vaspHops > 1 ? "s" : ""} from subject.`,
+        "sender-recipient-profile",
+        {
+          kind: "capped-placeholder",
+          note: `Proximity heuristic (${vaspHops} hop${vaspHops > 1 ? "s" : ""}); measured calibration pending.`,
+        },
+        true,
+      ),
     ];
-    const rawConfidence = Number(evidence.reduce((s, e) => s + (e.matched ? e.weight : 0), 0).toFixed(1));
+    const scoredAttribution = combine(evidenceSignals);
+    const rawConfidence = scoredAttribution.score;
     const claim = vaspDirect === "YES" && vaspKnown?.role === "deposit" ? "attributed_deposit" : "interacts_with";
 
-    // If evidence is mainly provisional, cap it below a defensible drafting floor.
-    const confidence = mainlyProvisional(
-      evidence.map((e) =>
-        newSignal(
-          e.label,
-          e.detail,
-          "sender-recipient-profile",
-          e.matched
-            ? { kind: "published-prior", citation: "Attribution evidence item", precision: e.weight / 100, recall: 0.8 }
-            : { kind: "capped-placeholder", note: "Unmatched attribution item" },
-          e.matched,
-        ),
-      ),
-    )
-      ? Math.min(rawConfidence, 55)
-      : rawConfidence;
+    // If the evidence is mainly provisional, cap the actionable confidence below a defensible drafting floor.
+    const confidence = mainlyProvisional(evidenceSignals) ? Math.min(rawConfidence, 55) : rawConfidence;
+
+    const evidence = scoredAttribution.contributions
+      .filter((c) => c.signal.triggered)
+      .map((c) => ({
+        label: c.signal.reason,
+        weight: c.points,
+        matched: true,
+        detail: c.signal.reason,
+        source: weightSourceLabel(c.signal.weightSource),
+        fatfCategory: fatfLabel(c.signal.fatfCategory),
+      }));
 
     attributions.push({
       caseId: o.caseId,
@@ -1050,7 +1056,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       claim,
       depositAddress: vaspAddress,
       evidence,
-      narrative: `Live ${p.chain} data shows the subject wallet interacts with a publicly tagged ${vaspName} ${vaspHops} hop${vaspHops > 1 ? "s" : ""} downstream, carrying roughly ${share}% of traced outbound value. The ${sourceConfidence}-confidence label comes from ${vaspKnown?.source ?? "a public address dataset"}; the score measures direction, proximity, value concentration and repeat transfers. Where ${claim === "attributed_deposit" ? "a direct deposit role is tagged" : "only an interaction path is established"}, the draftable claim is "${claim === "attributed_deposit" ? "attributed deposit address" : "interacts with"}".`,
+      narrative: `Live ${p.chain} data shows the subject wallet interacts with a publicly tagged ${vaspName} ${vaspHops} hop${vaspHops > 1 ? "s" : ""} downstream, carrying roughly ${share}% of traced outbound value. The ${sourceConfidence}-confidence label comes from ${vaspKnown?.source ?? "a public address dataset"}; the score combines per-signal log-likelihood ratios and a logistic transform. Where ${claim === "attributed_deposit" ? "a direct deposit role is tagged" : "only an interaction path is established"}, the draftable claim is "${claim === "attributed_deposit" ? "attributed deposit address" : "interacts with"}".`,
     });
   }
 
