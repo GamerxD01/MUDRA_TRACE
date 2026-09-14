@@ -1,5 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
-import { isValidAddress, type LiveChain, type LiveLookupResult, type LiveTrace, type LiveTraceNode } from "./types";
+import {
+  isValidAddress,
+  type LiveChain,
+  type LiveLookupResult,
+  type LiveTrace,
+  type LiveTraceNode,
+  type LiveWalletPayload,
+} from "./types";
 import { LIVE_CHAINS } from "./types";
 import { lookupKnown } from "../known-addresses";
 
