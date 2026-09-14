@@ -79,8 +79,9 @@ export function hydrateLiveCases() {
   emit();
   void (async () => {
     try {
+      // Case records first so the caseload paints, then the ledger samples.
       const [cases, notes, reqs, ackIds, tw] = await Promise.all([
-        loadCases(),
+        loadCaseShells(),
         loadNotes(),
         loadRequests(),
         loadAcks(),
@@ -94,6 +95,15 @@ export function hydrateLiveCases() {
       activeCaseId = liveCases[0]?.investigation.id ?? null;
       syncState = "ready";
       syncError = null;
+      emit();
+
+      if (cases.length) {
+        const samples = await loadCaseSamples(cases.map((c) => c.investigation.id));
+        liveCases = liveCases.map((c) => ({
+          ...c,
+          transactions: samples[c.investigation.id] ?? c.transactions,
+        }));
+      }
       startTracker();
     } catch (e) {
       syncState = "error";
