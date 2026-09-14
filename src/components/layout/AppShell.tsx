@@ -24,8 +24,8 @@ import {
   hydrateLiveCases,
   sweepTracked,
   useActiveCase,
-  useAlerts,
   useCases,
+  useOpenAlertCount,
   useTracked,
   useTracking,
 } from "@/lib/intel/store";

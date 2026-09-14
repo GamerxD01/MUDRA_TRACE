@@ -10,6 +10,8 @@ import {
   deleteTracked,
   insertNote,
   loadAcks,
+  loadCaseSamples,
+  loadCaseShells,
   loadCases,
   loadNotes,
   loadRequests,
