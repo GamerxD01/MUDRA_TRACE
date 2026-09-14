@@ -536,7 +536,7 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
       newSignal(
         "unattributed",
         `${unattributed} unattributed counterparties`,
-        "network-risk",
+        "sender-recipient-profile",
         NETWORK_SOURCE,
         true,
       ),
@@ -583,7 +583,7 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
       newSignal(
         "high-risk",
         `${highRisk} high-risk counterparties`,
-        "counterparty-risk",
+        "sender-recipient-profile",
         COUNTERPARTY_SOURCE,
         true,
       ),
