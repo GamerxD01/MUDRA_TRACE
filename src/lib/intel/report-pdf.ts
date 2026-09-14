@@ -304,7 +304,8 @@ export async function generateReportPdf(
   bullets(ctx, [
     "FACTS — wallet address, balance, transfers, counterparties and transaction hashes are retrieved from live chain providers and public explorers.",
     "FACTS — public entity tags are matched against a curated address registry with noted provenance.",
-    "INFERENCE — attribution confidence, VASP ranking, claim strength, risk score, typologies and the drafting verdict are computed by Mudra Trace rules over the chain data.",
+    "INFERENCE — attribution confidence, VASP ranking, claim strength, risk score, typologies and the drafting verdict are computed by summing per-signal log-likelihood ratios and applying a logistic transform.",
+    "EVIDENCE BASIS — each signal declares whether it is Measured (reviewed cases with n and Wilson intervals), Published prior (FATF/OFAC or open academic work such as Meiklejohn et al. 2013), or Provisional (capped placeholder pending reviewed measurement).",
   ], c.id);
 
   heading(ctx, "12. Recommended action", c.id);
