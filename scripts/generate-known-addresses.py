@@ -38,6 +38,34 @@ VASP = {
  "moonpay":("MoonPay",22,"STRONG"),"transak":("Transak",22,"STRONG"),"banxa":("Banxa",24,"STRONG"),"anchorage digital":("Anchorage Digital",16,"STRONG"),"copper":("Copper",20,"STRONG"),
  "cobo":("Cobo",28,"PARTIAL"),"wintermute":("Wintermute",34,"PARTIAL"),"cumberland":("Cumberland",32,"PARTIAL"),
 }
+# Non-exchange service entities: canonical name -> display, risk, KYC, graph role, entity type.
+# Hand-written entity metadata only; addresses still come solely from the pinned datasets.
+ENTITY = {
+ # payment processors / fiat on-ramps
+ "coinpayments":("CoinPayments",30,"PARTIAL","hot","VASP"),"simplex":("Simplex",22,"STRONG","hot","VASP"),
+ "ramp network":("Ramp Network",22,"STRONG","hot","VASP"),"mercuryo":("Mercuryo",24,"STRONG","hot","VASP"),
+ "wyre":("Wyre",26,"STRONG","hot","VASP"),"nowpayments":("NOWPayments",34,"PARTIAL","hot","VASP"),
+ "alchemy pay":("Alchemy Pay",30,"PARTIAL","hot","VASP"),"coingate":("CoinGate",28,"STRONG","hot","VASP"),
+ # bridges
+ "wormhole":("Wormhole Bridge",36,"NONE","bridge","Bridge"),"multichain":("Multichain Bridge",44,"NONE","bridge","Bridge"),
+ "anyswap":("Multichain Bridge",44,"NONE","bridge","Bridge"),"polygon bridge":("Polygon Bridge",28,"NONE","bridge","Bridge"),
+ "arbitrum bridge":("Arbitrum Bridge",26,"NONE","bridge","Bridge"),"optimism gateway":("Optimism Gateway",26,"NONE","bridge","Bridge"),
+ "stargate":("Stargate Bridge",32,"NONE","bridge","Bridge"),"hop protocol":("Hop Protocol",32,"NONE","bridge","Bridge"),
+ "synapse":("Synapse Bridge",34,"NONE","bridge","Bridge"),"celer":("Celer cBridge",34,"NONE","bridge","Bridge"),
+ "across protocol":("Across Protocol",30,"NONE","bridge","Bridge"),"orbiter finance":("Orbiter Finance",36,"NONE","bridge","Bridge"),
+ "avalanche bridge":("Avalanche Bridge",28,"NONE","bridge","Bridge"),"ronin bridge":("Ronin Bridge",34,"NONE","bridge","Bridge"),
+ # OTC desks / market makers
+ "gsr":("GSR Markets",32,"PARTIAL","otc","VASP"),"b2c2":("B2C2",28,"STRONG","otc","VASP"),
+ "genesis trading":("Genesis Trading",30,"STRONG","otc","VASP"),"jump trading":("Jump Trading",30,"PARTIAL","otc","VASP"),
+ "alameda research":("Alameda Research (defunct)",48,"NONE","otc","VASP"),"amber group":("Amber Group",32,"PARTIAL","otc","VASP"),
+ "qcp capital":("QCP Capital",32,"PARTIAL","otc","VASP"),"flow traders":("Flow Traders",26,"STRONG","otc","VASP"),
+ # custodians
+ "fireblocks":("Fireblocks",18,"STRONG","hot","Custodial Wallet"),"komainu":("Komainu",18,"STRONG","hot","Custodial Wallet"),
+ "zodia custody":("Zodia Custody",18,"STRONG","hot","Custodial Wallet"),"hex trust":("Hex Trust",20,"STRONG","hot","Custodial Wallet"),
+ "bitgo trust":("BitGo Trust",20,"STRONG","hot","Custodial Wallet"),"liminal custody":("Liminal Custody",22,"STRONG","hot","Custodial Wallet"),
+}
+# Roles that carry entity metadata but must never claim a sanctions designation.
+MAX_PER_GROUP = 1500  # long deposit-wallet tails are capped; every distinct entity is kept
 CHAIN_ID={"1":"Ethereum","56":"BNB Chain","137":"Polygon"}; B58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 def fetch(url): return urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Mudra-Trace-builder"}),timeout=180).read().decode("utf-8-sig")
 def b58(s):
@@ -68,23 +96,31 @@ def entity_key(raw):
  s=raw.strip().lower().replace("huobi global","huobi")
  s=re.sub(r"\s*:\s*.*$","",s);s=re.sub(r"\s+(?:deposit(?: wallet)?|dep|hot|cold|wallet|exchange|account|intermediary|funder)(?:\s+\d+)?$","",s)
  s=re.sub(r"\s+\d+$","",s).strip(" -_")
- for key in sorted(VASP,key=len,reverse=True):
+ for key in sorted(list(VASP)+list(ENTITY),key=len,reverse=True):
   if s==key or s.startswith(key+" "):return key
  return None
 @dataclass(frozen=True)
-class Meta: chain:str;name:str;eid:str;role:str;risk:int;kyc:str;source:str;confidence:str
+class Meta: chain:str;name:str;eid:str;role:str;etype:str;risk:int;kyc:str;source:str;confidence:str
 records={};conflicts=[]
+def resolve(key,role):
+ """Entity metadata for a matched label. ENTITY wins over the exchange table and fixes its own role/type."""
+ if key in ENTITY:
+  display,risk,kyc,erole,etype=ENTITY[key];return display,risk,kyc,erole,etype
+ display,risk,kyc=VASP[key];return display,risk,kyc,("deposit" if role=="deposit" else "hot"),"VASP"
 def add(address,chain,raw_name,role,source_key):
  address=address.strip();key=entity_key(raw_name)
  valid=valid_evm(address) if chain in ("Ethereum","BNB Chain","Polygon") else valid_sol(address) if chain=="Solana" else valid_btc(address)
  if not valid or not key:return
- display,risk,kyc=VASP[key];source,confidence,_=SOURCES[source_key];meta=Meta(chain,display,slug(key),"deposit" if role=="deposit" else "hot",risk,kyc,source,confidence);identity=(chain,address.lower())
+ display,risk,kyc,frole,etype=resolve(key,role);source,confidence,_=SOURCES[source_key]
+ meta=Meta(chain,display,slug(key),frole,etype,risk,kyc,source,confidence);identity=(chain,address.lower())
  old=records.get(identity)
  if old and (old.eid!=meta.eid or old.role!=meta.role):conflicts.append((identity,old,meta));return
  records.setdefault(identity,meta)
 for row in csv.DictReader(io.StringIO(fetch(SOURCES["daws"][2]))):
- chain=CHAIN_ID.get(row.get("chainId",""));label=(row.get("label") or "").lower();tag=(row.get("nameTag") or "").strip();key=entity_key(tag) or (label if label in VASP else None)
- if not chain or not key or not (label in VASP or label in {"exchange","hot-wallet","cold-wallet","otc","fiat-gateway"}):continue
+ chain=CHAIN_ID.get(row.get("chainId",""));label=(row.get("label") or "").lower();tag=(row.get("nameTag") or "").strip()
+ key=entity_key(tag) or (label if label in VASP or label in ENTITY else None)
+ if not chain or not key:continue
+ if not (label in VASP or label in ENTITY or key in ENTITY or label in {"exchange","hot-wallet","cold-wallet","otc","fiat-gateway","bridge","payments"}):continue
  add(row.get("address",""),chain,key,"deposit" if re.search(r"\b(dep|deposit)\b",tag,re.I) else "hot","daws")
 for row in csv.DictReader(io.StringIO(fetch(SOURCES["sol"][2]))):
  if (row.get("LABEL_TYPE") or "").lower()=="cex":add(row.get("ADDRESS",""),"Solana",row.get("PROJECT_NAME",""),"deposit","sol")
@@ -97,9 +133,39 @@ for row in csv.reader(io.StringIO(fetch(SOURCES["eth"][2]))):
  if len(row)>=2:add(row[0],"Ethereum",row[1],"hot","eth")
 groups=collections.defaultdict(list)
 for (chain,address),meta in sorted(records.items()):groups[meta].append(address)
-lines=["/* eslint-disable */","// AUTO-GENERATED — do not edit by hand.","// Pinned public VASP labels; unrelated, unnamed, generic and malformed records are excluded.",'import type { KnownAddressGroup } from "./known-addresses-types";',"","export const LABELLED_GROUPS: KnownAddressGroup[] = ["]
-for m,addresses in sorted(groups.items(),key=lambda x:(x[0].name,x[0].chain,x[0].role)):
- info={"name":m.name,"entityId":m.eid,"type":"VASP","role":m.role,"risk":m.risk,"kyc":m.kyc,"source":m.source,"confidence":m.confidence,"dateAdded":TODAY}
+capped={};kept=0
+for m,addresses in groups.items():
+ capped[m]=addresses[:MAX_PER_GROUP];kept+=len(capped[m])
+dropped=len(records)-kept
+lines=["/* eslint-disable */","// AUTO-GENERATED — do not edit by hand.","// Pinned public service labels (exchanges, payment processors, bridges, OTC desks,","// custodians); unrelated, unnamed, generic and malformed records are excluded.",f"// Long deposit-wallet tails are capped at {MAX_PER_GROUP} addresses per entity/chain/role group.",'import type { KnownAddressGroup } from "./known-addresses-types";',"","export const LABELLED_GROUPS: KnownAddressGroup[] = ["]
+for m,addresses in sorted(capped.items(),key=lambda x:(x[0].name,x[0].chain,x[0].role)):
+ info={"name":m.name,"entityId":m.eid,"type":m.etype,"role":m.role,"risk":m.risk,"kyc":m.kyc,"source":m.source,"confidence":m.confidence,"dateAdded":TODAY}
  lines += ["  {",f"    chain: {json.dumps(m.chain)},",f"    info: {json.dumps(info,separators=(',',':'))},","    addresses: "+json.dumps(addresses,separators=(',',':'))+",","  },"]
 lines += ["];"];open(OUTPUT,"w").write("\n".join(lines)+"\n")
-print(json.dumps({"addresses":len(records),"entities":len({m.name for m in records.values()}),"chains":collections.Counter(c for c,_ in records),"roles":collections.Counter(m.role for m in records.values()),"conflicts":len(conflicts)},indent=2))
+
+# ---------------- coverage report ----------------
+def short_source(s):return s.split("(")[0].strip()
+by_chain=collections.Counter();by_source=collections.Counter();by_role=collections.Counter();by_type=collections.Counter()
+src_entities=collections.defaultdict(set);entities=set()
+for m,addresses in capped.items():
+ n=len(addresses);by_chain[m.chain]+=n;by_source[short_source(m.source)]+=n;by_role[m.role]+=n;by_type[m.etype]+=n
+ src_entities[short_source(m.source)].add(m.name);entities.add(m.name)
+indian=sorted(e for e in entities if "(India)" in e)
+def table(title,counter):
+ return [f"### {title}",""]+[f"- {k}: {v:,}" for k,v in counter.most_common()]+[""]
+report=[f"# Known-address coverage report",""
+ ,f"Generated {TODAY} by `scripts/generate-known-addresses.py`. Counts describe the emitted registry"
+ ,f"(`src/lib/intel/known-addresses.generated.ts`) after the per-group cap.",""
+ ,f"- Addresses emitted: {kept:,} (of {len(records):,} matched; {dropped:,} trimmed by the {MAX_PER_GROUP:,}/group cap)"
+ ,f"- Groups: {len(capped):,}"
+ ,f"- Distinct entities: {len(entities):,}"
+ ,f"- Label conflicts rejected: {len(conflicts):,}",""]
+report+=table("By chain",by_chain)+table("By source",by_source)+table("By graph role",by_role)+table("By entity type",by_type)
+report+=["### Entities per source",""]+[f"- {k}: {len(v):,}" for k,v in sorted(src_entities.items())]+[""]
+report+=["### Indian VASP coverage","",
+ "Entities carrying an explicit India designation in the entity table. Absence here means the",
+ "public datasets carry no tagged address for that exchange — not that the exchange is unknown.",""]
+report+=([f"- {e}" for e in indian] if indian else ["- none present in the current datasets"])+[""]
+report+=["### Entity list",""]+[f"- {e}" for e in sorted(entities)]+[""]
+open("/dev-server/scripts/known-addresses-report.md","w").write("\n".join(report))
+print(json.dumps({"addresses_emitted":kept,"addresses_matched":len(records),"trimmed_by_cap":dropped,"groups":len(capped),"entities":len(entities),"chains":by_chain,"roles":by_role,"types":by_type,"indian_vasps":indian,"conflicts":len(conflicts)},indent=2))
