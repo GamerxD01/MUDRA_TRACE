@@ -1093,7 +1093,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   const wallet: Wallet = {
     address: p.address,
     chain,
-    label: lookupKnown(p.address, chain)?.name.toUpperCase() ?? "LIVE SUBJECT WALLET",
+    label: resolveKnown(p.address, p)?.name.toUpperCase() ?? "LIVE SUBJECT WALLET",
     type: "Suspect",
     firstSeen: times.length ? iso(times[0]!) : p.fetchedAt,
     lastActive: times.length ? iso(times[times.length - 1]!) : p.fetchedAt,
