@@ -107,6 +107,10 @@ export interface AttributionEvidence {
   weight: number;
   matched: boolean;
   detail: string;
+  /** Optional: where this signal's weight comes from (measured / published / provisional). */
+  source?: string;
+  /** Optional: FATF red-flag category this signal belongs to. */
+  fatfCategory?: string;
 }
 
 export interface Attribution {
