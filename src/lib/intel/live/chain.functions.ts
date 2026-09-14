@@ -101,7 +101,8 @@ export const lookupWallet = createServerFn({ method: "POST" })
           for (const n of top) {
             if (visited.has(n.address)) continue;
             visited.add(n.address);
-            if (visited.size > data.maxAddresses) {
+            visitedCount += 1;
+            if (visitedCount > data.maxAddresses) {
               warnings.push(
                 `Trace stopped at ${data.maxAddresses} visited addresses (${data.maxDepth} hop maximum).`,
               );
