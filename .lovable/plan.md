@@ -16,7 +16,7 @@ exactly the hard case the problem statement describes.
   limit is reached.
 - Stop following a branch as soon as it reaches a known exchange — that is the
   endpoint we were looking for.
-- Adjustable in Settings: trace depth (2–6, default 4) and total wallets
+- Adjustable in Settings: trace depth (2–12, default 4) and total wallets
   examined (default 30), with a plain note that deeper traces take longer.
 - Every discovered wallet records its real distance from the suspect, so cards
   can honestly say "3 hops" instead of being stuck at 1 or 2.
