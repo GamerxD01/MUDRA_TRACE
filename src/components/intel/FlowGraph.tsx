@@ -12,7 +12,8 @@ import {
 import type { CaseGraph, GraphEdge, GraphNode } from "@/lib/intel/types";
 import { cn } from "@/lib/utils";
 import { amount, usd, utc } from "@/lib/intel/format";
-import { Mono, RiskChip, Tag } from "./primitives";
+import { CopyableAddress, Mono, RiskChip, Tag } from "./primitives";
+import { addressUrl } from "@/lib/intel/explorer";
 import { Button } from "@/components/ui/button";
 
 const KIND_STYLE: Record<
@@ -396,7 +397,14 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
               <RiskChip score={selected.risk} />
             </div>
             <div className="mt-2 text-sm font-semibold">{selected.label}</div>
-            <Mono className="text-muted-foreground">{selected.sub}</Mono>
+            <CopyableAddress
+              value={selected.id || "—"}
+              head={12}
+              tail={10}
+              href={addressUrl(selected.chain, selected.id)}
+              label="Graph address"
+              className="text-muted-foreground"
+            />
             <div className="mt-3 space-y-1 text-xs text-muted-foreground">
               <div className="flex justify-between">
                 <span>Network</span>
