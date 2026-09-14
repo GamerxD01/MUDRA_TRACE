@@ -799,7 +799,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     };
   }
 
-  function candidateConfidence(c: VaspCandidate, rank: number): number {
+  function candidateConfidence(c: VaspCandidate): number {
     const signals: Signal[] = [];
     signals.push(
       newSignal(
@@ -821,16 +821,19 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
         ),
       );
     }
-    if (c.share >= 20) {
-      signals.push(
-        newSignal(
-          "vasp-share",
-          `${c.share}% value concentration`,
-          "transaction-size",
-          { kind: "capped-placeholder", note: "Value-concentration heuristic; measured calibration pending." },
-          true,
-        ),
+    if (c.share > 0) {
+      // Continuous value-share signal: the likelihood ratio grows with the share
+      // of traced value reaching this candidate, with no threshold cliff. Kept
+      // within provisional strength because the weight is not yet calibrated.
+      const shareSignal = newSignal(
+        "vasp-share",
+        `${c.share}% value concentration`,
+        "transaction-size",
+        { kind: "capped-placeholder", note: "Value-concentration heuristic (continuous); measured calibration pending." },
+        true,
       );
+      shareSignal.lr = 1 + 0.6 * (Math.min(100, c.share) / 100);
+      signals.push(shareSignal);
     }
     if (c.servable) {
       signals.push(
@@ -843,14 +846,34 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
         ),
       );
     }
-    const scored = combine(signals);
-    // Slight rank penalty to keep ordering visible in the score.
-    return Math.max(5, Math.min(100, scored.score - rank * 2));
+    return combine(signals).score;
   }
 
-  function scoreCandidate(c: VaspCandidate) {
-    return (c.servable ? 10000 : 0) - c.hops * 1000 + c.evidenceQuality * 100 + c.share;
+  /** Merge duplicate discoveries of the same address (found via several branches). */
+  function dedupeCandidates(list: VaspCandidate[]): VaspCandidate[] {
+    const byAddress = new Map<string, VaspCandidate>();
+    for (const c of list) {
+      const key = c.depositAddress.toLowerCase();
+      const existing = byAddress.get(key);
+      if (!existing) {
+        byAddress.set(key, { ...c });
+        continue;
+      }
+      existing.share = Math.min(100, existing.share + c.share);
+      existing.hops = Math.min(existing.hops, c.hops);
+      existing.evidenceQuality = Math.max(existing.evidenceQuality, c.evidenceQuality);
+      existing.servable = Boolean(existing.servable || c.servable);
+      if (c.claim === "attributed_deposit") existing.claim = "attributed_deposit";
+      if (c.direction === "outbound") existing.direction = "outbound";
+    }
+    return [...byAddress.values()];
   }
+
+  /** Single canonical ordering: the scored probability, then proximity. */
+  function rankCandidates(list: VaspCandidate[]): VaspCandidate[] {
+    return list.sort((a, b) => b.confidence - a.confidence || a.hops - b.hops);
+  }
+
 
   // Direct VASP contacts from the primary wallet.
   const directVasp = hop1
@@ -951,12 +974,32 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     }
   }
 
-  vaspCandidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
-  for (const [i, c] of vaspCandidates.entries()) {
-    c.confidence = candidateConfidence(c, i);
+  const mergedCandidates = dedupeCandidates(vaspCandidates);
+  for (const c of mergedCandidates) {
+    c.confidence = candidateConfidence(c);
+  }
+  const rankedCandidates = rankCandidates(mergedCandidates);
+
+  // Canonical "nearest VASP": a servable custodial route wins over context-only
+  // contacts; then fewest hops; then the higher scored confidence. Every screen
+  // reads this same definition.
+  const nearest =
+    rankedCandidates.length
+      ? rankedCandidates.reduce((a, b) => {
+          if (a.servable !== b.servable) return a.servable ? a : b;
+          if (a.hops !== b.hops) return a.hops < b.hops ? a : b;
+          return b.confidence > a.confidence ? b : a;
+        })
+      : null;
+
+  // Keep the attribution's hop count consistent with the canonical candidate list.
+  if (vaspAddress) {
+    const attributed = rankedCandidates.find(
+      (c) => c.depositAddress.toLowerCase() === vaspAddress.toLowerCase(),
+    );
+    if (attributed) vaspHops = attributed.hops;
   }
 
-  const nearest = vaspCandidates.length ? vaspCandidates.reduce((a, b) => (b.hops < a.hops ? b : a)) : null;
 
   const vaspPath = vaspNodeId ? (vaspVia ? ["n0", vaspVia, vaspNodeId] : ["n0", vaspNodeId]) : ["n0"];
 
@@ -1110,7 +1153,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     txCount: p.transfers.length,
     counterparties: cps.length,
     riskScore: riskProfile.score,
-    vaspProximityHops: vaspName ? vaspHops : nearest?.hops ?? null,
+    vaspProximityHops: nearest?.hops ?? null,
     attributionConfidence: attributions[0]?.confidence ?? null,
     entityId: "live",
   };
@@ -1160,7 +1203,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     timeline,
     graph,
     attributions,
-    vaspCandidates: vaspCandidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a)).slice(0, 10),
+    vaspCandidates: rankedCandidates.slice(0, 10),
     verdictType: verdict.type,
     verdictReason: verdict.type === "NO_SERVABLE_ENDPOINT" ? noEndpointReason : verdict.reason,
   };
