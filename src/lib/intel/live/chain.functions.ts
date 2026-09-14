@@ -53,7 +53,7 @@ export const lookupWallet = createServerFn({ method: "POST" })
           { address: root, depth: 0, parent: "", priority: 0 },
         ];
 
-        while (frontier.length && visited.size < data.maxAddresses) {
+        while (frontier.length && visited.size < data.maxAddresses && visitedCount < data.maxAddresses) {
           const current = frontier.shift()!;
           if (current.depth >= data.maxDepth) continue;
 
