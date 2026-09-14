@@ -12,7 +12,8 @@ import {
 import type { CaseGraph, GraphEdge, GraphNode } from "@/lib/intel/types";
 import { cn } from "@/lib/utils";
 import { amount, usd, utc } from "@/lib/intel/format";
-import { Mono, RiskChip, Tag } from "./primitives";
+import { CopyableAddress, Mono, RiskChip, Tag } from "./primitives";
+import { addressUrl } from "@/lib/intel/explorer";
 import { Button } from "@/components/ui/button";
 
 const KIND_STYLE: Record<
