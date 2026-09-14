@@ -108,6 +108,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Link
                     key={item.to}
                     to={item.to}
+                    preload="intent"
                     className={cn(
                       "group relative mb-0.5 flex items-center gap-2.5 rounded-sm py-2 pr-2.5 pl-3.5 text-[0.8125rem] transition-colors",
                       active
