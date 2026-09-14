@@ -126,7 +126,7 @@ function aggregate(p: LiveWalletPayload): Counterparty[] {
         asset: t.asset,
         amount: 0,
         risk: known?.risk ?? 52,
-        clusterId: p.clusters?.[lookupAddr.toLowerCase()],
+        clusterId: p.clusters?.[lookupAddr.toLowerCase()] ?? undefined,
       } satisfies Counterparty);
     if (outbound) c.outUsd += usd;
     else c.inUsd += usd;
