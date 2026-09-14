@@ -114,7 +114,7 @@ export const lookupWallet = createServerFn({ method: "POST" })
           frontier = frontier.sort((a, b) => b.priority - a.priority);
         }
 
-        if (visited.size >= data.maxAddresses && !warnings.some((w) => w.includes("Trace stopped"))) {
+        if (visitedCount >= data.maxAddresses && !warnings.some((w) => w.includes("Trace stopped"))) {
           warnings.push(`Trace reached the configured address cap (${data.maxAddresses}).`);
         }
       }
