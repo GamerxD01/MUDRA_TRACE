@@ -38,6 +38,34 @@ VASP = {
  "moonpay":("MoonPay",22,"STRONG"),"transak":("Transak",22,"STRONG"),"banxa":("Banxa",24,"STRONG"),"anchorage digital":("Anchorage Digital",16,"STRONG"),"copper":("Copper",20,"STRONG"),
  "cobo":("Cobo",28,"PARTIAL"),"wintermute":("Wintermute",34,"PARTIAL"),"cumberland":("Cumberland",32,"PARTIAL"),
 }
+# Non-exchange service entities: canonical name -> display, risk, KYC, graph role, entity type.
+# Hand-written entity metadata only; addresses still come solely from the pinned datasets.
+ENTITY = {
+ # payment processors / fiat on-ramps
+ "coinpayments":("CoinPayments",30,"PARTIAL","hot","VASP"),"simplex":("Simplex",22,"STRONG","hot","VASP"),
+ "ramp network":("Ramp Network",22,"STRONG","hot","VASP"),"mercuryo":("Mercuryo",24,"STRONG","hot","VASP"),
+ "wyre":("Wyre",26,"STRONG","hot","VASP"),"nowpayments":("NOWPayments",34,"PARTIAL","hot","VASP"),
+ "alchemy pay":("Alchemy Pay",30,"PARTIAL","hot","VASP"),"coingate":("CoinGate",28,"STRONG","hot","VASP"),
+ # bridges
+ "wormhole":("Wormhole Bridge",36,"NONE","bridge","Bridge"),"multichain":("Multichain Bridge",44,"NONE","bridge","Bridge"),
+ "anyswap":("Multichain Bridge",44,"NONE","bridge","Bridge"),"polygon bridge":("Polygon Bridge",28,"NONE","bridge","Bridge"),
+ "arbitrum bridge":("Arbitrum Bridge",26,"NONE","bridge","Bridge"),"optimism gateway":("Optimism Gateway",26,"NONE","bridge","Bridge"),
+ "stargate":("Stargate Bridge",32,"NONE","bridge","Bridge"),"hop protocol":("Hop Protocol",32,"NONE","bridge","Bridge"),
+ "synapse":("Synapse Bridge",34,"NONE","bridge","Bridge"),"celer":("Celer cBridge",34,"NONE","bridge","Bridge"),
+ "across protocol":("Across Protocol",30,"NONE","bridge","Bridge"),"orbiter finance":("Orbiter Finance",36,"NONE","bridge","Bridge"),
+ "avalanche bridge":("Avalanche Bridge",28,"NONE","bridge","Bridge"),"ronin bridge":("Ronin Bridge",34,"NONE","bridge","Bridge"),
+ # OTC desks / market makers
+ "gsr":("GSR Markets",32,"PARTIAL","otc","VASP"),"b2c2":("B2C2",28,"STRONG","otc","VASP"),
+ "genesis trading":("Genesis Trading",30,"STRONG","otc","VASP"),"jump trading":("Jump Trading",30,"PARTIAL","otc","VASP"),
+ "alameda research":("Alameda Research (defunct)",48,"NONE","otc","VASP"),"amber group":("Amber Group",32,"PARTIAL","otc","VASP"),
+ "qcp capital":("QCP Capital",32,"PARTIAL","otc","VASP"),"flow traders":("Flow Traders",26,"STRONG","otc","VASP"),
+ # custodians
+ "fireblocks":("Fireblocks",18,"STRONG","hot","Custodial Wallet"),"komainu":("Komainu",18,"STRONG","hot","Custodial Wallet"),
+ "zodia custody":("Zodia Custody",18,"STRONG","hot","Custodial Wallet"),"hex trust":("Hex Trust",20,"STRONG","hot","Custodial Wallet"),
+ "bitgo trust":("BitGo Trust",20,"STRONG","hot","Custodial Wallet"),"liminal custody":("Liminal Custody",22,"STRONG","hot","Custodial Wallet"),
+}
+# Roles that carry entity metadata but must never claim a sanctions designation.
+MAX_PER_GROUP = 1500  # long deposit-wallet tails are capped; every distinct entity is kept
 CHAIN_ID={"1":"Ethereum","56":"BNB Chain","137":"Polygon"}; B58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 def fetch(url): return urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Mudra-Trace-builder"}),timeout=180).read().decode("utf-8-sig")
 def b58(s):
