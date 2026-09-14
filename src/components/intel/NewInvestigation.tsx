@@ -97,7 +97,9 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
 
     const tick = setInterval(() => setStage((s) => (s < LIVE_STAGES.length - 2 ? s + 1 : s)), 900);
     try {
-      const res = await lookup({ data: { address: addr, chain } });
+      const res = await lookup({
+        data: { address: addr, chain, maxDepth: getMaxHops(), maxAddresses: getMaxAddresses() },
+      });
       clearInterval(tick);
       if (isLookupError(res)) {
         setError(res.error);
