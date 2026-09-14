@@ -169,12 +169,18 @@ export function normaliseCasePayload(payload: CasePayload): CasePayload {
     },
     attributions: (inv.attributions ?? []).map((a) => ({
       ...a,
-      evidence: a.evidence ?? [],
+      evidence: (a.evidence ?? []).map((e) => ({
+        ...e,
+        source: e.source ?? "Provisional",
+        fatfCategory: e.fatfCategory ?? "Transaction patterns",
+      })),
       claim: a.claim ?? "interacts_with",
     })),
     vaspCandidates: (inv.vaspCandidates ?? []).map((c) => ({
       ...c,
       claim: c.claim ?? "interacts_with",
+      direction: c.direction ?? "outbound",
+      role: c.role ?? "hot",
     })),
     verdictType: inv.verdictType ?? "INSUFFICIENT_EVIDENCE",
     verdictReason:
