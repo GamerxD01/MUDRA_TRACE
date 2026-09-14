@@ -29,7 +29,7 @@ const LIVE_STAGES = [
   "Validating address format",
   "Querying chain provider for balance",
   "Pulling native, internal and token transfers",
-  "Expanding high-value counterparties (hop 2)",
+  "Expanding high-value counterparties iteratively",
   "Matching against known VASP address sets",
   "Scoring risk and detecting typologies",
   "Building fund-flow graph and candidate attribution",
