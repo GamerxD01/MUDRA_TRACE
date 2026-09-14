@@ -126,7 +126,7 @@ export const lookupWallet = createServerFn({ method: "POST" })
         warnings.push("History capped at the most recent transfers by the data provider.");
       }
 
-      return { primary, nodes, warnings, capped: data.expand && visited.size >= data.maxAddresses };
+      return { primary, nodes, warnings, capped: data.expand && visitedCount >= data.maxAddresses };
     } catch (e) {
       return { error: e instanceof Error ? e.message : "Lookup failed" };
     }
