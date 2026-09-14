@@ -21,6 +21,13 @@ function isCustodialVasp(role?: AddressRole, type?: string): boolean {
   return role === "hot" || role === "deposit" || type === "VASP" || type === "Exchange";
 }
 
+function floorFromSettings(): number {
+  if (typeof window === "undefined") return DRAFT_FLOOR;
+  const v = window.localStorage.getItem("mudra-attribution-floor");
+  const n = v ? Number(v) : DRAFT_FLOOR;
+  return Number.isFinite(n) ? Math.min(95, Math.max(30, n)) : DRAFT_FLOOR;
+}
+
 /** Return the verdict that governs whether a SAHYOG request may be drafted.
  *  This is additive: it does not alter the underlying attribution score, but it
  *  caps the *actionable* confidence when critical evidence is missing or the
