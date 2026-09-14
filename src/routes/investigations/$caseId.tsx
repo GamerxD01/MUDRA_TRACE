@@ -644,10 +644,16 @@ function CaseWorkspace() {
             {c.riskProfile.factors.map((f) => (
               <div
                 key={f.reason}
-                className="flex items-center justify-between rounded-sm border border-border bg-surface/60 px-2.5 py-1.5 text-xs"
+                className="rounded-sm border border-border bg-surface/60 px-2.5 py-1.5 text-xs"
               >
-                <span>{f.reason}</span>
-                <span className="mono text-high">+{f.points}</span>
+                <div className="flex items-center justify-between">
+                  <span>{f.reason}</span>
+                  <span className="mono text-high">+{f.points}</span>
+                </div>
+                <div className="mt-0.5 flex items-center justify-between text-[0.5625rem] text-muted-foreground">
+                  <span>{f.fatfCategory ?? f.category}</span>
+                  <span>{f.source ?? "Provisional"}</span>
+                </div>
               </div>
             ))}
           </Panel>
