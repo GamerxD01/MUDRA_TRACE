@@ -926,7 +926,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
         asset: p.asset,
         usd: 0,
         txCount: 0,
-        timestamp: c.lastTs ? iso(c.lastTs) : p.fetchedAt,
+        timestamp: iso(n.payload.transfers[0]?.ts ?? Math.floor(Date.now() / 1000)),
         risk,
       });
     }
