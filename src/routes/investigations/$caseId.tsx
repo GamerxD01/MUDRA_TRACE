@@ -299,10 +299,10 @@ function CaseWorkspace() {
           </Panel>
 
           <div className="space-y-5">
-            <Panel title="Detected typologies" bodyClassName="space-y-2">
+          <Panel title="Detected typologies" bodyClassName="space-y-2">
               {c.typologies.map((t) => (
-                <div key={t.id} className="rounded-sm border border-border bg-surface/60 p-2.5">
-                  <div className="flex items-center justify-between">
+                <details key={t.id} className="group rounded-sm border border-border bg-surface/60 p-2.5">
+                  <summary className="flex cursor-pointer list-none items-center justify-between">
                     <span className="text-xs font-semibold tracking-wider uppercase">{t.name}</span>
                     <span
                       className={cn(
@@ -312,14 +312,24 @@ function CaseWorkspace() {
                     >
                       {t.severity}
                     </span>
-                  </div>
+                  </summary>
                   <div className="mt-1.5">
                     <Meter value={t.confidence} />
                   </div>
                   <div className="mono mt-1 text-[0.625rem] text-muted-foreground">
                     {t.confidence}% · {t.evidence}
                   </div>
-                </div>
+                  {t.evidenceBasis?.length ? (
+                    <ul className="mt-2 space-y-1 border-t border-border pt-2 text-[0.625rem] text-muted-foreground">
+                      {t.evidenceBasis.map((e) => (
+                        <li key={e.signalId} className="flex items-start justify-between gap-2">
+                          <span className="flex-1">{e.reason}</span>
+                          <span className="shrink-0 text-[0.5625rem] text-foreground/70">{e.source}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </details>
               ))}
             </Panel>
             <Panel title="Where the funds landed" bodyClassName="space-y-2">
@@ -523,13 +533,13 @@ function CaseWorkspace() {
           {c.attributions.length === 0 ? (
             <Panel>
               <p className="text-sm text-muted-foreground">
-                No VASP candidate exceeded the attribution threshold for this case.
+                No servable VASP endpoint was reached in the traced path.
               </p>
             </Panel>
           ) : (
             c.attributions.map((a, i) => (
-              <Panel key={a.entityId} bodyClassName="p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              <details key={a.entityId} open={i === 0} className="group rounded-sm border border-border bg-surface/60">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-4">
                   <div className="flex items-center gap-3">
                     <span className="mono text-lg text-muted-foreground">#{i + 1}</span>
                     <span className="text-lg font-semibold text-vasp">{a.entityName}</span>
@@ -539,14 +549,70 @@ function CaseWorkspace() {
                     </Tag>
                   </div>
                   <div className="mono text-2xl">{a.confidence}%</div>
+                </summary>
+                <div className="border-t border-border px-4 pb-4">
+                  <div className="mt-2">
+                    <Meter value={a.confidence} />
+                  </div>
+                  <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{a.narrative}</p>
+                  {a.evidence.length ? (
+                    <div className="mt-3 space-y-1.5">
+                      <div className="label-xs">Evidence basis</div>
+                      {a.evidence.map((e) => (
+                        <div
+                          key={e.label}
+                          className="flex items-start gap-3 rounded-sm border border-border bg-surface/40 p-2 text-xs"
+                        >
+                          <span className={e.matched ? "text-low" : "text-muted-foreground"}>
+                            {e.matched ? "✓" : "✕"}
+                          </span>
+                          <div className="flex-1">
+                            <div className="flex flex-wrap justify-between gap-2">
+                              <span className="font-semibold">{e.label}</span>
+                              <span className="mono text-[0.625rem] text-foreground/70">
+                                {e.weight}% · {e.source ?? "Provisional"}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[0.6875rem] text-muted-foreground">{e.detail}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
-                <div className="mt-2">
-                  <Meter value={a.confidence} />
-                </div>
-                <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{a.narrative}</p>
-              </Panel>
+              </details>
             ))
           )}
+
+          {c.vaspCandidates?.length ? (
+            <Panel title="All VASP candidates" bodyClassName="p-0">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left">
+                    {["Rank", "Entity", "Hops", "Direction", "Role", "Share", "Confidence"].map((h) => (
+                      <th key={h} className="label-xs px-4 py-2">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.vaspCandidates.map((cand, i) => (
+                    <tr key={`${cand.entityName}-${i}`} className="border-b border-border/50 last:border-0">
+                      <td className="px-4 py-2 text-xs">#{i + 1}</td>
+                      <td className="px-4 py-2 text-xs font-semibold text-vasp">{cand.entityName}</td>
+                      <td className="px-4 py-2 text-xs">{cand.hops}</td>
+                      <td className="px-4 py-2 text-xs">{cand.direction ?? "—"}</td>
+                      <td className="px-4 py-2 text-xs">{cand.role ?? "—"}</td>
+                      <td className="px-4 py-2 text-xs">{cand.share}%</td>
+                      <td className="px-4 py-2 text-xs">{cand.confidence}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Panel>
+          ) : null}
+
           <Link
             to="/attribution"
             className="inline-block text-[0.6875rem] tracking-wider text-primary hover:underline"
@@ -578,17 +644,23 @@ function CaseWorkspace() {
             {c.riskProfile.factors.map((f) => (
               <div
                 key={f.reason}
-                className="flex items-center justify-between rounded-sm border border-border bg-surface/60 px-2.5 py-1.5 text-xs"
+                className="rounded-sm border border-border bg-surface/60 px-2.5 py-1.5 text-xs"
               >
-                <span>{f.reason}</span>
-                <span className="mono text-high">+{f.points}</span>
+                <div className="flex items-center justify-between">
+                  <span>{f.reason}</span>
+                  <span className="mono text-high">+{f.points}</span>
+                </div>
+                <div className="mt-0.5 flex items-center justify-between text-[0.5625rem] text-muted-foreground">
+                  <span>{f.fatfCategory ?? f.category}</span>
+                  <span>{f.source ?? "Provisional"}</span>
+                </div>
               </div>
             ))}
           </Panel>
         </TabsContent>
 
-        <TabsContent value="evidence" className="mt-4">
-          <Panel title="Evidence summary" bodyClassName="space-y-2">
+        <TabsContent value="evidence" className="mt-4 space-y-4">
+          <Panel title="Attribution evidence" bodyClassName="space-y-2">
             {top ? (
               top.evidence.map((e) => (
                 <div
@@ -599,17 +671,47 @@ function CaseWorkspace() {
                     {e.matched ? "✓" : "✕"}
                   </span>
                   <div className="flex-1">
-                    <div className="flex justify-between text-xs font-semibold">
+                    <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold">
                       <span>{e.label}</span>
-                      <span className="mono">{e.weight}%</span>
+                      <span className="mono">
+                        {e.weight}% · {e.source ?? "Provisional"}
+                      </span>
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">{e.detail}</p>
+                    {e.fatfCategory ? (
+                      <p className="mt-1 text-[0.5625rem] text-muted-foreground">FATF category: {e.fatfCategory}</p>
+                    ) : null}
                   </div>
                 </div>
               ))
             ) : (
               <p className="text-sm text-muted-foreground">No attribution evidence recorded.</p>
             )}
+          </Panel>
+
+          <Panel title="Scoring methodology" bodyClassName="space-y-2 text-xs text-muted-foreground">
+            <p>
+              Risk and attribution scores are computed by combining per-signal log-likelihood ratios
+              into a single probability via the logistic transform. Each signal declares its source:
+            </p>
+            <ul className="list-disc space-y-1 pl-4">
+              <li>
+                <strong>Measured</strong> — calibrated from reviewed cases with n and Wilson-score
+                confidence intervals.
+              </li>
+              <li>
+                <strong>Published prior</strong> — drawn from FATF/OFAC guidance or open academic work
+                (e.g. Meiklejohn et al. 2013 for Bitcoin common-input clustering).
+              </li>
+              <li>
+                <strong>Provisional</strong> — capped placeholder heuristics shown while reviewed data
+                is collected.
+              </li>
+            </ul>
+            <p>
+              A fresh install will show <em>NOT MEASURED / n=0</em> for any signal that has not yet
+              been calibrated. No score is silently defaulted to a preset percentage.
+            </p>
           </Panel>
         </TabsContent>
 

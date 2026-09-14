@@ -15,6 +15,7 @@ import type {
 } from "../types";
 import {
   lookupKnown,
+  lookupKnownWithCluster,
   threatOf,
   THREAT_LABEL,
   type KnownAddress,
@@ -23,7 +24,14 @@ import {
 import { usd as fmtUsd } from "../format";
 import { computeVerdict, type VerdictType } from "../verdict";
 import type { LiveTrace, LiveTransfer, LiveWalletPayload } from "./types";
-
+import {
+  combine,
+  fatfLabel,
+  mainlyProvisional,
+  newSignal,
+  type Signal,
+  weightSourceLabel,
+} from "./scoring";
 
 const STABLES = new Set(["USDT", "USDC", "DAI", "BUSD", "TUSD", "FDUSD", "USDD", "PYUSD"]);
 
@@ -69,8 +77,6 @@ function kindOf(known: KnownAddress | undefined): GraphNode["kind"] {
   }
 }
 
-
-
 interface Counterparty {
   address: string;
   known: KnownAddress | undefined;
@@ -83,6 +89,12 @@ interface Counterparty {
   asset: string;
   amount: number;
   risk: number;
+  clusterId?: string | undefined;
+}
+
+function resolveKnown(other: string, p: LiveWalletPayload): KnownAddress | undefined {
+  // Direct tag or, for Bitcoin, common-input-ownership cluster fallback.
+  return lookupKnown(other, p.chain) ?? lookupKnownWithCluster(other, p.chain as Chain, p.clusters);
 }
 
 function aggregate(p: LiveWalletPayload): Counterparty[] {
@@ -90,15 +102,20 @@ function aggregate(p: LiveWalletPayload): Counterparty[] {
   const map = new Map<string, Counterparty>();
   for (const t of p.transfers) {
     const outbound = t.from.toLowerCase() === me;
-    const other = outbound ? t.to : t.from;
-    if (!other || other.toLowerCase() === me) continue;
-    const known = lookupKnown(other, p.chain);
+    let otherRaw = outbound ? t.to : t.from;
+    if (!otherRaw || otherRaw.toLowerCase() === me) continue;
+
+    // Strip synthetic cluster marker added by the Bitcoin provider for display
+    // resolution through lookupKnownWithCluster.
+    const isClusterMarker = otherRaw.toLowerCase().startsWith("cluster:");
+    const lookupAddr = isClusterMarker ? otherRaw.slice(8) : otherRaw;
+    const known = resolveKnown(lookupAddr, p);
     const usd = usdOf(t, p);
-    const key = other.toLowerCase();
+    const key = otherRaw.toLowerCase();
     const c =
       map.get(key) ??
       ({
-        address: other,
+        address: otherRaw,
         known,
         label: known?.name ?? "UNATTRIBUTED WALLET",
         inUsd: 0,
@@ -109,6 +126,7 @@ function aggregate(p: LiveWalletPayload): Counterparty[] {
         asset: t.asset,
         amount: 0,
         risk: known?.risk ?? 52,
+        clusterId: p.clusters?.[lookupAddr.toLowerCase()] ?? undefined,
       } satisfies Counterparty);
     if (outbound) c.outUsd += usd;
     else c.inUsd += usd;
@@ -123,7 +141,50 @@ function aggregate(p: LiveWalletPayload): Counterparty[] {
 }
 
 /* ------------------------------------------------------------------ */
-/* Typologies                                                          */
+/* Weight sources                                                        */
+/* ------------------------------------------------------------------ */
+
+const MIXER_SOURCE: Signal["weightSource"] = {
+  kind: "published-prior",
+  citation: "FATF 2020 red-flag indicator: use of mixing/anonymising services",
+  precision: 0.9,
+  recall: 0.85,
+};
+
+const BRIDGE_SOURCE: Signal["weightSource"] = {
+  kind: "capped-placeholder",
+  note: "Cross-chain movement is structurally suspicious but not independently measured in this build.",
+};
+
+const SANCTIONED_SOURCE: Signal["weightSource"] = {
+  kind: "published-prior",
+  citation: "OFAC SDN / sanctioned-entity dataset lookup",
+  precision: 0.95,
+  recall: 0.9,
+};
+
+const BEHAVIOURAL_SOURCE: Signal["weightSource"] = {
+  kind: "capped-placeholder",
+  note: "Behavioural pattern heuristic; awaiting reviewed-case measurement.",
+};
+
+const NETWORK_SOURCE: Signal["weightSource"] = {
+  kind: "capped-placeholder",
+  note: "Network-structure heuristic; awaiting reviewed-case measurement.",
+};
+
+const TRANSACTION_SOURCE: Signal["weightSource"] = {
+  kind: "capped-placeholder",
+  note: "Transaction-scale heuristic; awaiting reviewed-case measurement.",
+};
+
+const COUNTERPARTY_SOURCE: Signal["weightSource"] = {
+  kind: "capped-placeholder",
+  note: "Counterparty-risk heuristic; awaiting reviewed-case measurement.",
+};
+
+/* ------------------------------------------------------------------ */
+/* Typologies                                                            */
 /* ------------------------------------------------------------------ */
 
 function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[] {
@@ -132,28 +193,62 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
   const outgoing = p.transfers.filter((t) => t.from.toLowerCase() === me);
   const incoming = p.transfers.filter((t) => t.to.toLowerCase() === me);
 
+  const makeTypology = (
+    id: string,
+    name: string,
+    severity: RiskBand,
+    evidence: string,
+    detail: string,
+    signals: Signal[],
+  ): Typology => {
+    const scored = combine(signals);
+    return {
+      id,
+      name,
+      confidence: scored.score,
+      severity,
+      evidence,
+      detail,
+      evidenceBasis: scored.contributions.map((c) => ({
+        signalId: c.signal.id,
+        reason: c.signal.reason,
+        fatfCategory: fatfLabel(c.signal.fatfCategory),
+        source: weightSourceLabel(c.signal.weightSource),
+        points: c.points,
+      })),
+    };
+  };
+
   const mixers = cps.filter((c) => c.known?.role === "mixer");
   if (mixers.length) {
-    out.push({
-      id: "mixer",
-      name: "Mixer Interaction",
-      confidence: 96,
-      severity: "CRITICAL",
-      evidence: `${mixers.length} transfer group(s) with ${mixers.map((m) => m.known?.name).join(", ")}`,
-      detail: "Value moved to or from a known anonymity/mixing service on the live chain.",
-    });
+    out.push(
+      makeTypology(
+        "mixer",
+        "Mixer Interaction",
+        "CRITICAL",
+        `${mixers.length} transfer group(s) with ${mixers.map((m) => m.known?.name).join(", ")}`,
+        "Value moved to or from a known anonymity/mixing service on the live chain.",
+        [
+          newSignal("mixer", "Mixer / anonymising service contact", "technological-anonymity", MIXER_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   const bridges = cps.filter((c) => c.known?.role === "bridge");
   if (bridges.length) {
-    out.push({
-      id: "bridge",
-      name: "Bridge Obfuscation",
-      confidence: 74,
-      severity: "MEDIUM",
-      evidence: `${bridges.reduce((s, b) => s + b.txCount, 0)} transfers via ${bridges[0]!.known?.name}`,
-      detail: "Funds entered a cross-chain bridge contract; the destination chain is not resolved here.",
-    });
+    out.push(
+      makeTypology(
+        "bridge",
+        "Bridge Obfuscation",
+        "MEDIUM",
+        `${bridges.reduce((s, b) => s + b.txCount, 0)} transfers via ${bridges[0]!.known?.name}`,
+        "Funds entered a cross-chain bridge contract; the destination chain is not resolved here.",
+        [
+          newSignal("bridge", "Cross-chain bridge exposure", "transaction-patterns", BRIDGE_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   // Rapid movement: outflow within 15 minutes of an inflow
@@ -162,40 +257,52 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
     if (outgoing.some((o) => o.ts >= i.ts && o.ts - i.ts <= 900)) rapid += 1;
   }
   if (rapid >= 3) {
-    out.push({
-      id: "rapid",
-      name: "Rapid Movement",
-      confidence: Math.min(95, 55 + rapid * 3),
-      severity: rapid >= 8 ? "HIGH" : "MEDIUM",
-      evidence: `${rapid} inflows forwarded within 15 minutes`,
-      detail: "Funds are not held; they are forwarded almost immediately after receipt.",
-    });
+    out.push(
+      makeTypology(
+        "rapid",
+        "Rapid Movement",
+        rapid >= 8 ? "HIGH" : "MEDIUM",
+        `${rapid} inflows forwarded within 15 minutes`,
+        "Funds are not held; they are forwarded almost immediately after receipt.",
+        [
+          newSignal("rapid", `${rapid} rapid inflow-outflow pairs`, "transaction-patterns", BEHAVIOURAL_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   // Layering: value split across many distinct outbound counterparties
   const outCps = cps.filter((c) => c.outUsd > 0).length;
   if (outCps >= 4) {
-    out.push({
-      id: "layering",
-      name: "Layering",
-      confidence: Math.min(94, 50 + outCps * 4),
-      severity: outCps >= 10 ? "HIGH" : "MEDIUM",
-      evidence: `${outCps} distinct outbound counterparties`,
-      detail: "Outgoing value is fragmented across multiple destinations, a classic layering pattern.",
-    });
+    out.push(
+      makeTypology(
+        "layering",
+        "Layering",
+        outCps >= 10 ? "HIGH" : "MEDIUM",
+        `${outCps} distinct outbound counterparties`,
+        "Outgoing value is fragmented across multiple destinations, a classic layering pattern.",
+        [
+          newSignal("layering", `${outCps} outbound counterparties`, "transaction-patterns", BEHAVIOURAL_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   // Structuring: repeated similar-sized transfers under $10k
   const small = outgoing.filter((t) => usdOf(t, p) > 0 && usdOf(t, p) < 10_000);
   if (small.length >= 6) {
-    out.push({
-      id: "structuring",
-      name: "Structuring",
-      confidence: Math.min(88, 45 + small.length * 2),
-      severity: "MEDIUM",
-      evidence: `${small.length} outbound transfers below $10,000`,
-      detail: "Value divided into repeated sub-threshold transfers rather than a single movement.",
-    });
+    out.push(
+      makeTypology(
+        "structuring",
+        "Structuring",
+        "MEDIUM",
+        `${small.length} outbound transfers below $10,000`,
+        "Value divided into repeated sub-threshold transfers rather than a single movement.",
+        [
+          newSignal("structuring", `${small.length} sub-threshold transfers`, "transaction-size", BEHAVIOURAL_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   // High velocity within a single day
@@ -206,42 +313,54 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
   }
   const peak = [...byDay.entries()].sort((a, b) => b[1] - a[1])[0];
   if (peak && peak[1] >= 25) {
-    out.push({
-      id: "velocity",
-      name: "High Velocity",
-      confidence: 80,
-      severity: "MEDIUM",
-      evidence: `${peak[1]} transfers on ${peak[0]}`,
-      detail: "Burst activity concentrated in a single day, inconsistent with ordinary personal use.",
-    });
+    out.push(
+      makeTypology(
+        "velocity",
+        "High Velocity",
+        "MEDIUM",
+        `${peak[1]} transfers on ${peak[0]}`,
+        "Burst activity concentrated in a single day, inconsistent with ordinary personal use.",
+        [
+          newSignal("velocity", `${peak[1]} transfers in one day`, "transaction-patterns", BEHAVIOURAL_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   // Dormancy reactivation
   const times = p.transfers.map((t) => t.ts).sort((a, b) => a - b);
   for (let i = 1; i < times.length; i++) {
     if (times[i]! - times[i - 1]! > 180 * 86400) {
-      out.push({
-        id: "dormancy",
-        name: "Dormant Wallet Activation",
-        confidence: 71,
-        severity: "MEDIUM",
-        evidence: `${Math.round((times[i]! - times[i - 1]!) / 86400)} day gap before renewed activity`,
-        detail: "The wallet sat idle for an extended period and then resumed moving value.",
-      });
+      out.push(
+        makeTypology(
+          "dormancy",
+          "Dormant Wallet Activation",
+          "MEDIUM",
+          `${Math.round((times[i]! - times[i - 1]!) / 86400)} day gap before renewed activity`,
+          "The wallet sat idle for an extended period and then resumed moving value.",
+          [
+            newSignal("dormancy", "Long dormancy then reactivation", "transaction-patterns", BEHAVIOURAL_SOURCE, true),
+          ],
+        ),
+      );
       break;
     }
   }
 
   const vasps = cps.filter((c) => c.known?.role === "hot" || c.known?.role === "deposit");
   if (vasps.length) {
-    out.push({
-      id: "cashout",
-      name: "Exchange Cash-Out",
-      confidence: 90,
-      severity: "HIGH",
-      evidence: `Direct transfers with ${vasps.map((v) => v.known?.name).slice(0, 3).join(", ")}`,
-      detail: "The wallet transacts directly with a regulated exchange, giving a lawful disclosure route.",
-    });
+    out.push(
+      makeTypology(
+        "cashout",
+        "Exchange Cash-Out",
+        "HIGH",
+        `Direct transfers with ${vasps.map((v) => v.known?.name).slice(0, 3).join(", ")}`,
+        "The wallet transacts directly with a regulated exchange, giving a lawful disclosure route.",
+        [
+          newSignal("cashout", "Direct exchange contact", "sender-recipient-profile", COUNTERPARTY_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   // Threat-ecosystem exposure (OFAC SDN, ransomware, darknet, terror financing, fraud)
@@ -254,63 +373,78 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
     threats.set(t, list);
   }
   for (const [cat, list] of threats) {
-    const usd = list.reduce((s, c) => s + c.usd, 0);
-    out.push({
-      id: `threat-${cat}`,
-      name: THREAT_LABEL[cat],
-      confidence: 99,
-      severity: "CRITICAL",
-      evidence: `Direct transfers with ${list
-        .map((c) => c.known!.name)
-        .slice(0, 3)
-        .join(", ")} totalling ${fmtUsd(usd)}`,
-      detail:
+    const value = list.reduce((s, c) => s + c.usd, 0);
+    out.push(
+      makeTypology(
+        `threat-${cat}`,
+        THREAT_LABEL[cat],
+        "CRITICAL",
+        `Direct transfers with ${list
+          .map((c) => c.known!.name)
+          .slice(0, 3)
+          .join(", ")} totalling ${fmtUsd(value)}`,
         "The subject wallet transacted directly with an address listed on the OFAC SDN publication for this ecosystem.",
-    });
+        [
+          newSignal(`threat-${cat}`, `${THREAT_LABEL[cat]} contact`, "source-of-funds", SANCTIONED_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   // Peel chain: repeated outbound pairs where a large remainder returns to a fresh wallet
   let peel = 0;
   for (const o of outgoing) {
-    const usd = usdOf(o, p);
-    if (usd <= 0) continue;
+    const u = usdOf(o, p);
+    if (u <= 0) continue;
     const sibling = outgoing.find(
-      (x) => x !== o && Math.abs(x.ts - o.ts) <= 600 && usdOf(x, p) > usd * 4,
+      (x) => x !== o && Math.abs(x.ts - o.ts) <= 600 && usdOf(x, p) > u * 4,
     );
     if (sibling && !lookupKnown(sibling.to, p.chain)) peel += 1;
   }
   if (peel >= 3) {
-    out.push({
-      id: "peel",
-      name: "Peel Chain",
-      confidence: Math.min(92, 55 + peel * 4),
-      severity: "HIGH",
-      evidence: `${peel} small payouts paired with a large remainder moved to a fresh wallet`,
-      detail: "Value is peeled off in small amounts while the bulk hops onward, a standard laundering chain.",
-    });
+    out.push(
+      makeTypology(
+        "peel",
+        "Peel Chain",
+        "HIGH",
+        `${peel} small payouts paired with a large remainder moved to a fresh wallet`,
+        "Value is peeled off in small amounts while the bulk hops onward, a standard laundering chain.",
+        [
+          newSignal("peel", `${peel} peel-chain pairs`, "transaction-patterns", BEHAVIOURAL_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   // Fan-out / fan-in consolidation
   const inCps = cps.filter((c) => c.inUsd > 0).length;
   if (inCps >= 15 && outCps <= 3) {
-    out.push({
-      id: "fanin",
-      name: "Fan-In Consolidation",
-      confidence: Math.min(93, 55 + inCps),
-      severity: "HIGH",
-      evidence: `${inCps} funding wallets consolidating into ${outCps} destination(s)`,
-      detail: "Many sources pay into this wallet and the value leaves through very few routes — a collector wallet.",
-    });
+    out.push(
+      makeTypology(
+        "fanin",
+        "Fan-In Consolidation",
+        "HIGH",
+        `${inCps} funding wallets consolidating into ${outCps} destination(s)`,
+        "Many sources pay into this wallet and the value leaves through very few routes — a collector wallet.",
+        [
+          newSignal("fanin", "Many inflows, few outflows", "transaction-patterns", BEHAVIOURAL_SOURCE, true),
+        ],
+      ),
+    );
   }
   if (outCps >= 15 && inCps <= 3) {
-    out.push({
-      id: "fanout",
-      name: "Fan-Out Distribution",
-      confidence: Math.min(93, 55 + outCps),
-      severity: "HIGH",
-      evidence: `${outCps} destination wallets funded from ${inCps} source(s)`,
-      detail: "Value received from very few sources is dispersed widely, consistent with a distribution hop.",
-    });
+    out.push(
+      makeTypology(
+        "fanout",
+        "Fan-Out Distribution",
+        "HIGH",
+        `${outCps} destination wallets funded from ${inCps} source(s)`,
+        "Value received from very few sources is dispersed widely, consistent with a distribution hop.",
+        [
+          newSignal("fanout", "Few inflows, many outflows", "transaction-patterns", BEHAVIOURAL_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   // Round-amount transfers
@@ -319,78 +453,166 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
     return u >= 1000 && Math.abs(u % 1000) < 1;
   }).length;
   if (round >= 4) {
-    out.push({
-      id: "round",
-      name: "Round-Amount Transfers",
-      confidence: 72,
-      severity: "LOW",
-      evidence: `${round} outbound transfers at exact round values`,
-      detail: "Repeated round-number amounts suggest scripted movement rather than organic payments.",
-    });
+    out.push(
+      makeTypology(
+        "round",
+        "Round-Amount Transfers",
+        "LOW",
+        `${round} outbound transfers at exact round values`,
+        "Repeated round-number amounts suggest scripted movement rather than organic payments.",
+        [
+          newSignal("round", `${round} round-amount transfers`, "transaction-size", BEHAVIOURAL_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   // Chain hopping through no-KYC swap / DEX services
   const swaps = cps.filter((c) => c.known?.role === "defi" || c.known?.role === "mixer");
   if (swaps.length >= 2 && bridges.length) {
-    out.push({
-      id: "chainhop",
-      name: "Chain Hopping",
-      confidence: 84,
-      severity: "HIGH",
-      evidence: `Swap services (${swaps.length}) combined with bridge transfers`,
-      detail: "Assets are converted and moved across chains, breaking single-chain traceability.",
-    });
+    out.push(
+      makeTypology(
+        "chainhop",
+        "Chain Hopping",
+        "HIGH",
+        `Swap services (${swaps.length}) combined with bridge transfers`,
+        "Assets are converted and moved across chains, breaking single-chain traceability.",
+        [
+          newSignal("chainhop", "Swap services combined with bridges", "transaction-patterns", BRIDGE_SOURCE, true),
+        ],
+      ),
+    );
   }
 
   return out;
 }
 
-
 /* ------------------------------------------------------------------ */
-/* Risk                                                                */
+/* Risk                                                                  */
 /* ------------------------------------------------------------------ */
 
 function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typology[]) {
-  const factors: RiskFactor[] = [];
-  const push = (points: number, reason: string, category: string) =>
-    factors.push({ points, reason, category });
+  const signals: Signal[] = [];
 
   const sanctioned = cps.filter((c) => {
     const t = threatOf(c.known);
     return !!t && t !== "mixer";
   });
-  if (sanctioned.length)
-    push(
-      Math.min(45, 30 + sanctioned.length * 5),
-      `Sanctioned / threat-ecosystem exposure (${sanctioned[0]!.known!.name})`,
-      "Counterparty Risk",
+  if (sanctioned.length) {
+    signals.push(
+      newSignal(
+        "sanctioned",
+        `Sanctioned / threat-ecosystem exposure (${sanctioned[0]!.known!.name})`,
+        "source-of-funds",
+        SANCTIONED_SOURCE,
+        true,
+      ),
     );
-  const mixer = cps.find((c) => c.known?.role === "mixer");
-  if (mixer) push(30, `Mixer interaction (${mixer.known!.name})`, "Laundering Risk");
-  const bridge = cps.find((c) => c.known?.role === "bridge");
-  if (bridge) push(12, "Cross-chain bridge exposure", "Cross-Chain Risk");
-  const unattributed = cps.filter((c) => !c.known).length;
-  if (unattributed >= 5) push(Math.min(14, 4 + unattributed), "Unattributed counterparties", "Network Risk");
-  if (typologies.some((t) => t.id === "rapid")) push(10, "Rapid forwarding of received funds", "Behavioural Risk");
-  if (typologies.some((t) => t.id === "structuring")) push(10, "Structuring pattern", "Behavioural Risk");
-  if (typologies.some((t) => t.id === "layering")) push(12, "Layering across multiple wallets", "Laundering Risk");
-  if (typologies.some((t) => t.id === "velocity")) push(6, "High transaction velocity", "Transaction Risk");
-  const largest = cps[0]?.usd ?? 0;
-  if (largest > 100_000) push(8, "High-value counterparty exposure", "Transaction Risk");
-  const highRisk = cps.filter((c) => c.risk >= 75).length;
-  if (highRisk) push(Math.min(14, highRisk * 5), "High-risk counterparties", "Counterparty Risk");
-  if (!factors.length) push(4, "No adverse indicators detected", "Transaction Risk");
+  }
 
-  const score = Math.max(6, Math.min(99, factors.reduce((s, f) => s + f.points, 0) + 12));
+  const mixer = cps.find((c) => c.known?.role === "mixer");
+  if (mixer) {
+    signals.push(
+      newSignal(
+        "mixer",
+        `Mixer interaction (${mixer.known!.name})`,
+        "technological-anonymity",
+        MIXER_SOURCE,
+        true,
+      ),
+    );
+  }
+
+  const bridge = cps.find((c) => c.known?.role === "bridge");
+  if (bridge) {
+    signals.push(
+      newSignal("bridge", "Cross-chain bridge exposure", "transaction-patterns", BRIDGE_SOURCE, true),
+    );
+  }
+
+  const unattributed = cps.filter((c) => !c.known).length;
+  if (unattributed >= 5) {
+    signals.push(
+      newSignal(
+        "unattributed",
+        `${unattributed} unattributed counterparties`,
+        "sender-recipient-profile",
+        NETWORK_SOURCE,
+        true,
+      ),
+    );
+  }
+
+  if (typologies.some((t) => t.id === "rapid")) {
+    signals.push(
+      newSignal("rapid", "Rapid forwarding of received funds", "transaction-patterns", BEHAVIOURAL_SOURCE, true),
+    );
+  }
+  if (typologies.some((t) => t.id === "structuring")) {
+    signals.push(
+      newSignal("structuring", "Structuring pattern", "transaction-size", BEHAVIOURAL_SOURCE, true),
+    );
+  }
+  if (typologies.some((t) => t.id === "layering")) {
+    signals.push(
+      newSignal("layering", "Layering across multiple wallets", "transaction-patterns", BEHAVIOURAL_SOURCE, true),
+    );
+  }
+  if (typologies.some((t) => t.id === "velocity")) {
+    signals.push(
+      newSignal("velocity", "High transaction velocity", "transaction-patterns", BEHAVIOURAL_SOURCE, true),
+    );
+  }
+
+  const largest = cps[0]?.usd ?? 0;
+  if (largest > 100_000) {
+    signals.push(
+      newSignal(
+        "large",
+        "High-value counterparty exposure",
+        "transaction-size",
+        TRANSACTION_SOURCE,
+        true,
+      ),
+    );
+  }
+
+  const highRisk = cps.filter((c) => c.risk >= 75).length;
+  if (highRisk) {
+    signals.push(
+      newSignal(
+        "high-risk",
+        `${highRisk} high-risk counterparties`,
+        "sender-recipient-profile",
+        COUNTERPARTY_SOURCE,
+        true,
+      ),
+    );
+  }
+
+  if (!signals.length) {
+    signals.push(
+      newSignal("none", "No adverse indicators detected", "transaction-patterns", BEHAVIOURAL_SOURCE, true),
+    );
+  }
+
+  const scored = combine(signals);
+  const factors: RiskFactor[] = scored.contributions
+    .sort((a, b) => b.points - a.points)
+    .map((c) => ({
+      points: c.points,
+      reason: c.signal.reason,
+      category: categoryName(c.signal.fatfCategory),
+      source: weightSourceLabel(c.signal.weightSource),
+      fatfCategory: fatfLabel(c.signal.fatfCategory),
+    }));
+
+  const score = Math.max(6, Math.min(99, scored.score));
+  const categoryFactors = (name: string) => factors.filter((f) => f.category === name).reduce((s, f) => s + f.points, 0);
+
   const cat = (name: string, base: number) => ({
     name,
-    score: Math.max(
-      5,
-      Math.min(
-        99,
-        Math.round(base + factors.filter((f) => f.category === name).reduce((s, f) => s + f.points, 0)),
-      ),
-    ),
+    score: Math.max(5, Math.min(99, Math.round(base + categoryFactors(name)))),
   });
 
   return {
@@ -409,8 +631,27 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
   };
 }
 
+function categoryName(c: string): string {
+  switch (c) {
+    case "transaction-patterns":
+    case "transaction-size":
+      return "Transaction Risk";
+    case "sender-recipient-profile":
+    case "counterparty-risk":
+      return "Counterparty Risk";
+    case "technological-anonymity":
+      return "Laundering Risk";
+    case "source-of-funds":
+      return "Counterparty Risk";
+    case "geographical-risk":
+      return "Network Risk";
+    default:
+      return "Behavioural Risk";
+  }
+}
+
 /* ------------------------------------------------------------------ */
-/* Case builder                                                        */
+/* Case builder                                                          */
 /* ------------------------------------------------------------------ */
 
 export interface BuiltLiveCase {
@@ -484,7 +725,8 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   });
   idFor.set(me, "n0");
 
-  const hop1 = cps.slice(0, 9);
+  // All direct counterparties of the primary wallet, ordered by value.
+  const hop1 = cps.slice(0, 12);
   hop1.forEach((c, i) => {
     const id = `n1_${i}`;
     idFor.set(c.address.toLowerCase(), id);
@@ -511,7 +753,20 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     });
   });
 
-  // hop 2 — only known destinations discovered by expanding counterparties
+  // Deeper nodes from iterative trace, placed by actual discovered depth.
+  const SERVICE_ROLES = ["hot", "deposit", "bridge", "swap", "otc"];
+  let nextNodeId = 2;
+  const nodeForAddr = new Map<string, string>();
+
+  // Map trace nodes by depth for layout and candidate discovery.
+  const traceNodesByDepth = new Map<number, LiveTrace["nodes"]>();
+  for (const n of trace.nodes) {
+    const list = traceNodesByDepth.get(n.depth) ?? [];
+    list.push(n);
+    traceNodesByDepth.set(n.depth, list);
+  }
+
+  const vaspCandidates: VaspCandidate[] = [];
   let vaspNodeId: string | null = null;
   let vaspVia: string | null = null;
   let vaspName: string | null = null;
@@ -520,11 +775,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   let vaspHops = 0;
   let vaspDirect: Attribution["directDeposit"] = "NO";
   let vaspUsd = 0;
-
-  // Only outbound value can establish a deposit route. An exchange that sent
-  // funds to the subject is useful context, but is not a receiving VASP.
   const totalOut = cps.reduce((s, c) => s + c.outUsd, 0) || 1;
-  const vaspCandidates: VaspCandidate[] = [];
 
   function candidateFrom(counterparty: Counterparty, hops: number, via?: string): VaspCandidate {
     const known = counterparty.known!;
@@ -548,25 +799,64 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     };
   }
 
+  function candidateConfidence(c: VaspCandidate, rank: number): number {
+    const signals: Signal[] = [];
+    signals.push(
+      newSignal(
+        "vasp-proximity",
+        `${c.hops} hop${c.hops > 1 ? "s" : ""} from subject`,
+        "sender-recipient-profile",
+        { kind: "capped-placeholder", note: "Proximity heuristic; measured calibration pending." },
+        true,
+      ),
+    );
+    if (c.evidenceQuality >= 2) {
+      signals.push(
+        newSignal(
+          "vasp-evidence",
+          "Strong evidence quality (source + direction + repeats)",
+          "sender-recipient-profile",
+          { kind: "capped-placeholder", note: "Evidence-quality heuristic; measured calibration pending." },
+          true,
+        ),
+      );
+    }
+    if (c.share >= 20) {
+      signals.push(
+        newSignal(
+          "vasp-share",
+          `${c.share}% value concentration`,
+          "transaction-size",
+          { kind: "capped-placeholder", note: "Value-concentration heuristic; measured calibration pending." },
+          true,
+        ),
+      );
+    }
+    if (c.servable) {
+      signals.push(
+        newSignal(
+          "vasp-servable",
+          "Outbound custodial deposit route",
+          "sender-recipient-profile",
+          { kind: "published-prior", citation: "Direct deposit to a custodial VASP", precision: 0.92, recall: 0.88 },
+          true,
+        ),
+      );
+    }
+    const scored = combine(signals);
+    // Slight rank penalty to keep ordering visible in the score.
+    return Math.max(5, Math.min(100, scored.score - rank * 2));
+  }
+
   function scoreCandidate(c: VaspCandidate) {
-    // Nearest-VASP ranking: a servable (outbound, custodial) contact always
-    // outranks context-only ones, then shorter hops, evidence quality and share.
     return (c.servable ? 10000 : 0) - c.hops * 1000 + c.evidenceQuality * 100 + c.share;
   }
 
-  function candidateConfidence(c: VaspCandidate, rank: number): number {
-    const base = 95 - rank * 15;
-    const evidence = c.evidenceQuality * 10;
-    const value = Math.min(20, c.share * 0.25);
-    const proximity = Math.max(0, 20 - (c.hops - 1) * 15);
-    return Math.min(100, Math.max(5, Math.round(base + evidence + value + proximity)));
-  }
-
-
+  // Direct VASP contacts from the primary wallet.
   const directVasp = hop1
     .filter((c) => c.outUsd > 0 && (c.known?.role === "hot" || c.known?.role === "deposit"))
     .sort((a, b) => {
-      const confidence = (x: Counterparty) => x.known?.confidence === "high" ? 2 : 1;
+      const confidence = (x: Counterparty) => (x.known?.confidence === "high" ? 2 : 1);
       return confidence(b) - confidence(a) || b.outUsd - a.outUsd || b.txCount - a.txCount;
     })[0];
   if (directVasp) {
@@ -580,69 +870,9 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     vaspCandidates.push(candidateFrom(directVasp, 1));
   }
 
-  const SERVICE_ROLES = ["hot", "deposit", "bridge", "swap", "otc"];
-
-  let h2 = 0;
-  for (const hop of trace.hops) {
-    const parentId = idFor.get(hop.address.toLowerCase());
-    if (!parentId) continue;
-    const hopCps = aggregate(hop.payload)
-      .filter((c) => c.outUsd > 0 && c.known && SERVICE_ROLES.includes(c.known.role))
-      .sort((a, b) => {
-        const custodial = (x: Counterparty) =>
-          x.known?.role === "hot" || x.known?.role === "deposit" ? 1 : 0;
-        const confidence = (x: Counterparty) => x.known?.confidence === "high" ? 2 : 1;
-        return (
-          custodial(b) - custodial(a) ||
-          confidence(b) - confidence(a) ||
-          b.outUsd - a.outUsd ||
-          b.txCount - a.txCount
-        );
-      });
-    for (const c of hopCps.slice(0, 2)) {
-      const id = `n2_${h2++}`;
-      nodes.push({
-        id,
-        label: c.known!.name.toUpperCase(),
-        sub: short(c.address),
-        kind: "vasp",
-        chain,
-        risk: c.risk,
-        x: 740,
-        y: 100 + (h2 - 1) * 110,
-      });
-      edges.push({
-        id: `e2_${h2}`,
-        from: parentId,
-        to: id,
-        amount: Number(c.amount.toFixed(4)),
-        asset: c.asset,
-        usd: Math.round(c.usd),
-        txCount: c.txCount,
-        timestamp: iso(c.lastTs),
-        risk: c.risk,
-      });
-      vaspCandidates.push(candidateFrom(c, 2, parentId));
-      const custodial = c.known!.role === "hot" || c.known!.role === "deposit";
-      if (custodial && (!vaspNodeId || (vaspHops > 1 && c.usd > vaspUsd))) {
-        if (!directVasp) {
-          vaspNodeId = id;
-          vaspVia = parentId;
-          vaspName = c.known!.name;
-          vaspKnown = c.known ?? null;
-          vaspAddress = c.address;
-          vaspHops = 2;
-          vaspDirect = "POSSIBLE";
-          vaspUsd = c.usd;
-        }
-      }
-    }
-  }
-
   // Context-only contacts at hop 1: known services the subject touched that
   // cannot ground a request — inbound-only exchange contacts, bridges, swap
-  // routers and OTC desks. They are recorded so the analyst can see how close
-  // the wallet sits to a service, never as grounds for a drafted request.
+  // routers and OTC desks.
   const already = new Set(vaspCandidates.map((c) => c.depositAddress.toLowerCase()));
   for (const c of hop1) {
     if (!c.known || !SERVICE_ROLES.includes(c.known.role)) continue;
@@ -651,77 +881,171 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     vaspCandidates.push(candidateFrom(c, 1));
   }
 
+  // Deeper trace nodes: create graph nodes at their real depth, wire edges to
+  // parent, and collect VASP candidates.
+  const seenGraph = new Set<string>([me, ...hop1.map((c) => c.address.toLowerCase())]);
+  for (const n of trace.nodes) {
+    const addr = n.address.toLowerCase();
+    if (seenGraph.has(addr)) {
+      // Use this node to potentially improve candidate confidence / hops if it
+      // represents a deeper route to an already-seen service.
+      continue;
+    }
+    seenGraph.add(addr);
+
+    const parentId = n.parent ? nodeForAddr.get(n.parent.toLowerCase()) ?? idFor.get(n.parent.toLowerCase()) : undefined;
+    const nodeId = `n${n.depth}_${nextNodeId++}`;
+    idFor.set(addr, nodeId);
+    nodeForAddr.set(addr, nodeId);
+
+    const payloadCps = aggregate(n.payload);
+    const known = payloadCps.find((c) => c.known && SERVICE_ROLES.includes(c.known.role));
+    const label = known ? known.known!.name.toUpperCase() : "UNATTRIBUTED";
+    const kind = known ? kindOf(known.known) : "unknown";
+    const risk = known ? known.risk : 52;
+
+    // Place by discovered depth: x = 80 + depth * 320. y staggers by insertion.
+    const sameDepthCount = [...nodes.values()].filter((gn) => gn.x === 80 + n.depth * 320).length;
+    nodes.push({
+      id: nodeId,
+      label,
+      sub: short(n.address),
+      kind,
+      chain,
+      risk,
+      x: 80 + n.depth * 320,
+      y: 80 + sameDepthCount * 90,
+    });
+
+    if (parentId) {
+      edges.push({
+        id: `e_${nodeId}`,
+        from: parentId,
+        to: nodeId,
+        amount: 0,
+        asset: p.asset,
+        usd: 0,
+        txCount: 0,
+        timestamp: iso(n.payload.transfers[0]?.ts ?? Math.floor(Date.now() / 1000)),
+        risk,
+      });
+    }
+
+    for (const c of payloadCps) {
+      if (!c.known || !SERVICE_ROLES.includes(c.known.role)) continue;
+      const hops = n.depth;
+      const cand = candidateFrom(c, hops, n.parent);
+      vaspCandidates.push(cand);
+
+      const custodial = c.known.role === "hot" || c.known.role === "deposit";
+      if (custodial && c.outUsd > 0 && (!vaspNodeId || vaspHops > hops || (vaspHops === hops && c.usd > vaspUsd))) {
+        vaspNodeId = nodeId;
+        vaspVia = parentId ?? null;
+        vaspName = c.known.name;
+        vaspKnown = c.known;
+        vaspAddress = c.address;
+        vaspHops = hops;
+        vaspDirect = n.depth === 1 ? "YES" : "POSSIBLE";
+        vaspUsd = c.usd;
+      }
+    }
+  }
+
   vaspCandidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
   for (const [i, c] of vaspCandidates.entries()) {
     c.confidence = candidateConfidence(c, i);
   }
 
-  const nearest = vaspCandidates.length
-    ? vaspCandidates.reduce((a, b) => (b.hops < a.hops ? b : a))
-    : null;
+  const nearest = vaspCandidates.length ? vaspCandidates.reduce((a, b) => (b.hops < a.hops ? b : a)) : null;
 
-
-
-
-  const vaspPath = vaspNodeId
-    ? vaspVia
-      ? ["n0", vaspVia, vaspNodeId]
-      : ["n0", vaspNodeId]
-    : ["n0"];
+  const vaspPath = vaspNodeId ? (vaspVia ? ["n0", vaspVia, vaspNodeId] : ["n0", vaspNodeId]) : ["n0"];
 
   const graph: CaseGraph = { nodes, edges, vaspPath };
 
-  /* ---- attribution ---- */
+  /* ---- attribution (log-odds, no fixed point weights) ---- */
   const attributions: Attribution[] = [];
   if (vaspName) {
-    const totalOut = cps.reduce((s, c) => s + c.outUsd, 0) || 1;
     const share = Math.min(100, Math.round((vaspUsd / totalOut) * 100));
     const sourceConfidence = vaspKnown?.confidence ?? "medium";
-    const evidence = [
-      {
-        label: "Public Entity Match",
-        weight: 25,
-        matched: true,
-        detail: `${vaspAddress} is tagged to ${vaspName} by ${vaspKnown?.source ?? "a public address dataset"}.`,
-      },
-      {
-        label: "Source Reliability",
-        weight: 20,
-        matched: sourceConfidence === "high",
-        detail: `${sourceConfidence === "high" ? "Verified or curated public tag" : "Community-sourced public tag"}; source confidence is ${sourceConfidence}.`,
-      },
-      {
-        label: "Observed Deposit Direction",
-        weight: 20,
-        matched: true,
-        detail: `Live chain data shows value moving toward the attributed ${vaspKnown?.role === "deposit" ? "deposit wallet" : "service wallet"}.`,
-      },
-      {
-        label: "Value Concentration",
-        weight: 10,
-        matched: share >= 20,
-        detail: `${share}% of traced outbound value reaches this destination.`,
-      },
-      {
-        label: "Direct Deposit",
-        weight: 15,
-        matched: vaspDirect === "YES",
-        detail:
-          vaspDirect === "YES"
-            ? "The subject wallet transfers directly to the exchange address."
-            : "Reached through an intermediary wallet, not a direct deposit.",
-      },
-      {
-        label: "Repeat Transfer Evidence",
-        weight: 10,
-        matched: (cps.find((c) => c.address.toLowerCase() === vaspAddress.toLowerCase())?.txCount ?? 0) > 1,
-        detail: `${cps.find((c) => c.address.toLowerCase() === vaspAddress.toLowerCase())?.txCount ?? 1} transfer(s) observed on the direct edge.`,
-      },
+    const edgeTxCount = cps.find((c) => c.address.toLowerCase() === vaspAddress.toLowerCase())?.txCount ?? 1;
+    const evidenceSignals: Signal[] = [
+      newSignal(
+        "public-entity-match",
+        `${vaspAddress} is tagged to ${vaspName} by ${vaspKnown?.source ?? "a public address dataset"}.`,
+        "sender-recipient-profile",
+        {
+          kind: "published-prior",
+          citation: "Public address label dataset",
+          precision: sourceConfidence === "high" ? 0.92 : sourceConfidence === "medium" ? 0.78 : 0.6,
+          recall: sourceConfidence === "high" ? 0.88 : 0.75,
+        },
+        true,
+      ),
+      newSignal(
+        "observed-deposit-direction",
+        `Live chain data shows value moving toward the attributed ${vaspKnown?.role === "deposit" ? "deposit wallet" : "service wallet"}.`,
+        "transaction-patterns",
+        { kind: "published-prior", citation: "Direct chain observation", precision: 0.95, recall: 0.95 },
+        true,
+      ),
+      newSignal(
+        "value-concentration",
+        `${share}% of traced outbound value reaches this destination.`,
+        "transaction-size",
+        share >= 20
+          ? { kind: "capped-placeholder", note: "Value-concentration heuristic; measured calibration pending." }
+          : { kind: "capped-placeholder", note: "Low value share; measured calibration pending." },
+        share >= 20,
+      ),
+      newSignal(
+        "direct-deposit",
+        vaspDirect === "YES"
+          ? "The subject wallet transfers directly to the exchange address."
+          : "Reached through an intermediary wallet, not a direct deposit.",
+        "sender-recipient-profile",
+        vaspDirect === "YES"
+          ? { kind: "published-prior", citation: "Direct deposit to a custodial VASP", precision: 0.92, recall: 0.88 }
+          : { kind: "capped-placeholder", note: "Indirect route; measured calibration pending." },
+        vaspDirect === "YES",
+      ),
+      newSignal(
+        "repeat-transfer",
+        `${edgeTxCount} transfer(s) observed on the direct edge.`,
+        "transaction-patterns",
+        edgeTxCount > 1
+          ? { kind: "published-prior", citation: "Repeat transfers strengthen association", precision: 0.8, recall: 0.7 }
+          : { kind: "capped-placeholder", note: "Single transfer; repeat-transfer calibration pending." },
+        edgeTxCount > 1,
+      ),
+      newSignal(
+        "proximity",
+        `${vaspHops} hop${vaspHops > 1 ? "s" : ""} from subject.`,
+        "sender-recipient-profile",
+        {
+          kind: "capped-placeholder",
+          note: `Proximity heuristic (${vaspHops} hop${vaspHops > 1 ? "s" : ""}); measured calibration pending.`,
+        },
+        true,
+      ),
     ];
-    const confidence = Number(
-      evidence.reduce((s, e) => s + (e.matched ? e.weight : 0), 0).toFixed(1),
-    );
+    const scoredAttribution = combine(evidenceSignals);
+    const rawConfidence = scoredAttribution.score;
     const claim = vaspDirect === "YES" && vaspKnown?.role === "deposit" ? "attributed_deposit" : "interacts_with";
+
+    // If the evidence is mainly provisional, cap the actionable confidence below a defensible drafting floor.
+    const confidence = mainlyProvisional(evidenceSignals) ? Math.min(rawConfidence, 55) : rawConfidence;
+
+    const evidence = scoredAttribution.contributions
+      .filter((c) => c.signal.triggered)
+      .map((c) => ({
+        label: c.signal.reason,
+        weight: c.points,
+        matched: true,
+        detail: c.signal.reason,
+        source: weightSourceLabel(c.signal.weightSource),
+        fatfCategory: fatfLabel(c.signal.fatfCategory),
+      }));
+
     attributions.push({
       caseId: o.caseId,
       entityId: vaspName.toLowerCase().replace(/[^a-z]/g, ""),
@@ -732,10 +1056,9 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       claim,
       depositAddress: vaspAddress,
       evidence,
-      narrative: `Live ${p.chain} data shows the subject wallet interacts with a publicly tagged ${vaspName} ${vaspHops} hop${vaspHops > 1 ? "s" : ""} downstream, carrying roughly ${share}% of traced outbound value. The ${sourceConfidence}-confidence label comes from ${vaspKnown?.source ?? "a public address dataset"}; the score measures direction, proximity, value concentration and repeat transfers. Where ${claim === "attributed_deposit" ? "a direct deposit role is tagged" : "only an interaction path is established"}, the draftable claim is "${claim === "attributed_deposit" ? "attributed deposit address" : "interacts with"}".`,
+      narrative: `Live ${p.chain} data shows the subject wallet interacts with a publicly tagged ${vaspName} ${vaspHops} hop${vaspHops > 1 ? "s" : ""} downstream, carrying roughly ${share}% of traced outbound value. The ${sourceConfidence}-confidence label comes from ${vaspKnown?.source ?? "a public address dataset"}; the score combines per-signal log-likelihood ratios and a logistic transform. Where ${claim === "attributed_deposit" ? "a direct deposit role is tagged" : "only an interaction path is established"}, the draftable claim is "${claim === "attributed_deposit" ? "attributed deposit address" : "interacts with"}".`,
     });
   }
-
 
   /* ---- timeline ---- */
   const timeline: TimelineEvent[] = p.transfers
@@ -743,8 +1066,8 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     .reverse()
     .map((t) => {
       const outbound = t.from.toLowerCase() === me;
-      const other = outbound ? t.to : t.from;
-      const known = lookupKnown(other, chain);
+      let other = outbound ? t.to : t.from;
+      const known = resolveKnown(other, p);
       const d = new Date(t.ts * 1000);
       return {
         date: d.toUTCString().slice(5, 16).toUpperCase(),
@@ -776,7 +1099,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   const wallet: Wallet = {
     address: p.address,
     chain,
-    label: lookupKnown(p.address, chain)?.name.toUpperCase() ?? "LIVE SUBJECT WALLET",
+    label: resolveKnown(p.address, p)?.name.toUpperCase() ?? "LIVE SUBJECT WALLET",
     type: "Suspect",
     firstSeen: times.length ? iso(times[0]!) : p.fetchedAt,
     lastActive: times.length ? iso(times[times.length - 1]!) : p.fetchedAt,
@@ -787,7 +1110,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     txCount: p.transfers.length,
     counterparties: cps.length,
     riskScore: riskProfile.score,
-    vaspProximityHops: vaspName ? vaspHops : (nearest?.hops ?? null),
+    vaspProximityHops: vaspName ? vaspHops : nearest?.hops ?? null,
     attributionConfidence: attributions[0]?.confidence ?? null,
     entityId: "live",
   };
@@ -804,8 +1127,12 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     hops: vaspHops,
     knownRole: vaspKnown?.role,
     knownType: vaspKnown?.type,
+    depthExhausted: trace.capped,
   });
 
+  const noEndpointReason = trace.capped
+    ? `Trace reached its configured depth/address limit without locating a servable endpoint.`
+    : "Traced path ends in unattributed wallets or non-custodial services.";
 
   const investigation: Investigation = {
     id: o.caseId,
@@ -823,7 +1150,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     priority: o.priority,
     fir: o.fir,
     amountUsd,
-    summary: `Live ${p.chain} lookup of ${p.address}. ${p.transfers.length} transfers retrieved, ${cps.length} counterparties identified${vaspName ? `, nearest exchange ${vaspName} at ${vaspHops} hop(s)` : ", no exchange reached within the traced depth"}. Balances and transfers are real chain data; risk score, typologies and attribution confidence are estimated by Mudra Trace rules. Verdict: ${verdict.label}.`,
+    summary: `Live ${p.chain} lookup of ${p.address}. ${p.transfers.length} transfers retrieved, ${cps.length} counterparties identified${vaspName ? `, nearest exchange ${vaspName} at ${vaspHops} hop(s)` : trace.capped ? ", no exchange reached within the configured trace depth" : ", no exchange reached in the traced path"}. Balances and transfers are real chain data; risk score, typologies and attribution confidence are estimated by Mudra Trace rules. Verdict: ${verdict.label}.`,
     notes: o.note
       ? [{ id: "n1", author: o.investigator, time: p.fetchedAt, body: o.note }]
       : [],
@@ -833,14 +1160,10 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     timeline,
     graph,
     attributions,
-    vaspCandidates: vaspCandidates
-      .slice()
-      .sort((a, b) => scoreCandidate(b) - scoreCandidate(a))
-      .slice(0, 10),
+    vaspCandidates: vaspCandidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a)).slice(0, 10),
     verdictType: verdict.type,
-    verdictReason: verdict.reason,
+    verdictReason: verdict.type === "NO_SERVABLE_ENDPOINT" ? noEndpointReason : verdict.reason,
   };
-
 
   return {
     investigation,

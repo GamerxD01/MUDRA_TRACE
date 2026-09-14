@@ -159,22 +159,36 @@ export function normaliseCasePayload(payload: CasePayload): CasePayload {
   const investigation: Investigation = {
     ...inv,
     notes: inv.notes ?? [],
-    typologies: inv.typologies ?? [],
+    typologies: (inv.typologies ?? []).map((t) => ({
+      ...t,
+      evidenceBasis: t.evidenceBasis ?? [],
+    })),
     timeline: inv.timeline ?? [],
     crossChain: inv.crossChain ?? [],
     graph: { ...graph, nodes: graph.nodes ?? [], edges: graph.edges ?? [] },
     riskProfile: {
       ...(inv.riskProfile ?? ({} as Investigation["riskProfile"])),
       categories: inv.riskProfile?.categories ?? [],
+      factors: (inv.riskProfile?.factors ?? []).map((f) => ({
+        ...f,
+        source: f.source ?? "Provisional",
+        fatfCategory: f.fatfCategory ?? f.category,
+      })),
     },
     attributions: (inv.attributions ?? []).map((a) => ({
       ...a,
-      evidence: a.evidence ?? [],
+      evidence: (a.evidence ?? []).map((e) => ({
+        ...e,
+        source: e.source ?? "Provisional",
+        fatfCategory: e.fatfCategory ?? "Transaction patterns",
+      })),
       claim: a.claim ?? "interacts_with",
     })),
     vaspCandidates: (inv.vaspCandidates ?? []).map((c) => ({
       ...c,
       claim: c.claim ?? "interacts_with",
+      direction: c.direction ?? "outbound",
+      role: c.role ?? "hot",
     })),
     verdictType: inv.verdictType ?? "INSUFFICIENT_EVIDENCE",
     verdictReason:

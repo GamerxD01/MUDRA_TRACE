@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { addLiveCase } from "@/lib/intel/store";
 import { lookupWallet } from "@/lib/intel/live/chain.functions";
 import { buildLiveCase } from "@/lib/intel/live/build";
+import { getMaxAddresses, getMaxHops } from "@/lib/intel/drafting-floor";
 import {
   LIVE_CHAINS,
   detectChain,
@@ -28,7 +29,7 @@ const LIVE_STAGES = [
   "Validating address format",
   "Querying chain provider for balance",
   "Pulling native, internal and token transfers",
-  "Expanding high-value counterparties (hop 2)",
+  "Expanding high-value counterparties iteratively",
   "Matching against known VASP address sets",
   "Scoring risk and detecting typologies",
   "Building fund-flow graph and candidate attribution",
@@ -96,7 +97,9 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
 
     const tick = setInterval(() => setStage((s) => (s < LIVE_STAGES.length - 2 ? s + 1 : s)), 900);
     try {
-      const res = await lookup({ data: { address: addr, chain } });
+      const res = await lookup({
+        data: { address: addr, chain, maxDepth: getMaxHops(), maxAddresses: getMaxAddresses() },
+      });
       clearInterval(tick);
       if (isLookupError(res)) {
         setError(res.error);
@@ -160,7 +163,8 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
           <DialogTitle className="tracking-tight">Wallet Investigation</DialogTitle>
           <DialogDescription>
             Reads real on-chain data from Etherscan V2, TronGrid, mempool.space and Solana RPC. Risk
-            scores, typologies and attribution confidence are Mudra Trace computations over that data.
+            scores, typologies and attribution confidence are computed by summing per-signal
+            log-likelihood ratios; provisional signals are capped and labelled.
           </DialogDescription>
         </DialogHeader>
 

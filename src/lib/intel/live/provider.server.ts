@@ -1,4 +1,5 @@
 import type { LiveChain, LiveTransfer, LiveWalletPayload } from "./types";
+import { lookupKnown } from "../known-addresses";
 
 type EvmChain = Exclude<LiveChain, "Tron" | "Bitcoin" | "Solana">;
 
@@ -452,6 +453,45 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
   const me = address;
   const transfers: LiveTransfer[] = [];
 
+  // Common-input-ownership clustering (Meiklejohn et al. 2013 heuristic):
+  // every address that appears together as an input in the fetched tx set is
+  // treated as controlled by the same entity. We record address -> clusterId
+  // so graph/attribution can surface a single labelled wallet when any member
+  // of the cluster is known.
+  const clusters = new Map<string, string>();
+  for (const tx of txs) {
+    const inputs = (tx.vin ?? [])
+      .map((i) => i.prevout?.scriptpubkey_address)
+      .filter((a): a is string => typeof a === "string" && a.length > 0);
+    if (inputs.length < 2) continue;
+    // Merge clusters whenever two inputs already belong to different clusters.
+    let rootId = `btc-cluster:${inputs[0]!.toLowerCase()}`;
+    for (const a of inputs) {
+      const existing = clusters.get(a.toLowerCase());
+      if (existing) {
+        rootId = rootId < existing ? rootId : existing; // deterministic merge by lexicographic min
+      }
+    }
+    for (const a of inputs) {
+      clusters.set(a.toLowerCase(), rootId);
+    }
+  }
+  // Second pass: ensure transitivity (if A and B share a cluster and B and C share
+  // a cluster, all three should share the same id). Simple union-find collapse.
+  const groupToMembers = new Map<string, string[]>();
+  for (const [addr, cid] of clusters.entries()) {
+    const arr = groupToMembers.get(cid) ?? [];
+    arr.push(addr);
+    groupToMembers.set(cid, arr);
+  }
+  for (const members of groupToMembers.values()) {
+    const root = members[0]!;
+    const rootId = `btc-cluster:${root}`;
+    for (const addr of members) {
+      clusters.set(addr, rootId);
+    }
+  }
+
   for (const tx of txs) {
     const hash = tx.txid ?? "";
     if (!hash) continue;
@@ -487,21 +527,44 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
             block,
             kind: "native",
           });
+          // Record the destination address in the same cluster as this wallet if known.
+          const myCid = clusters.get(me.toLowerCase());
+          if (myCid) {
+            clusters.set(o.scriptpubkey_address!.toLowerCase(), myCid);
+          }
         }
       }
     } else if (received > 0) {
-      // Inbound: attribute to the largest funding input address.
+      // Inbound: attribute to the cluster that funded the transaction when
+      // inputs share an ownership cluster; otherwise the largest single input.
       const senders = new Map<string, number>();
       for (const i of vin) {
         const a = i.prevout?.scriptpubkey_address;
         if (!a || a === me) continue;
         senders.set(a, (senders.get(a) ?? 0) + (i.prevout?.value ?? 0));
       }
+      // If the largest sender is part of a cluster, label the source as that
+      // cluster's representative address so the graph can resolve the whole
+      // cluster through the known-address fallback.
       const top = [...senders.entries()].sort((a, b) => b[1] - a[1])[0];
+      let from = top?.[0] ?? "coinbase";
+      if (top) {
+        const cid = clusters.get(top[0].toLowerCase());
+        if (cid) {
+          // Use the first known member of the source cluster as the from address.
+          for (const [addr, addrCid] of clusters.entries()) {
+            if (addrCid === cid && lookupKnown(addr, "Bitcoin")) {
+              from = addr;
+              break;
+            }
+          }
+          if (from === top[0]) from = cid;
+        }
+      }
       transfers.push({
         hash,
         ts,
-        from: top?.[0] ?? "coinbase",
+        from,
         to: me,
         value: sats(received),
         asset: "BTC",
@@ -521,6 +584,7 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
     truncated: (stats.tx_count ?? 0) > txs.length || txs.length >= BTC_MAX,
     fetchedAt: new Date().toISOString(),
     explorer: `${EXPLORER.Bitcoin}/address/${address}`,
+    clusters: Object.fromEntries(clusters),
   };
 }
 

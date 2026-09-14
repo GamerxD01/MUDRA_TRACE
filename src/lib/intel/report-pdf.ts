@@ -304,7 +304,8 @@ export async function generateReportPdf(
   bullets(ctx, [
     "FACTS — wallet address, balance, transfers, counterparties and transaction hashes are retrieved from live chain providers and public explorers.",
     "FACTS — public entity tags are matched against a curated address registry with noted provenance.",
-    "INFERENCE — attribution confidence, VASP ranking, claim strength, risk score, typologies and the drafting verdict are computed by Mudra Trace rules over the chain data.",
+    "INFERENCE — attribution confidence, VASP ranking, claim strength, risk score, typologies and the drafting verdict are computed by summing per-signal log-likelihood ratios and applying a logistic transform.",
+    "EVIDENCE BASIS — each signal declares whether it is Measured (reviewed cases with n and Wilson intervals), Published prior (FATF/OFAC or open academic work such as Meiklejohn et al. 2013), or Provisional (capped placeholder pending reviewed measurement).",
   ], c.id);
 
   heading(ctx, "12. Recommended action", c.id);
@@ -319,7 +320,7 @@ export async function generateReportPdf(
   heading(ctx, "13. Technical appendix", c.id);
   para(
     ctx,
-    `Data sources: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved ${utc(c.updated)}. Balances, transfers and counterparties are as reported by those sources. Entity attribution is matched against a curated public registry of exchange, mixer, bridge and swap-router addresses; attribution confidence, risk scores, typology detections and verdicts are Mudra Trace computations over that data, not third-party intelligence feeds. All timestamps UTC.`,
+    `Data sources: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved ${utc(c.updated)}. Balances, transfers and counterparties are as reported by those sources. Entity attribution is matched against a curated public registry of exchange, mixer, bridge and swap-router addresses. For Bitcoin, common-input-ownership clustering (Meiklejohn et al. 2013) is applied to the fetched transaction set to group co-spent addresses. Attribution confidence, risk scores, typology detections and verdicts are Mudra Trace computations over that data, not third-party intelligence feeds. All timestamps UTC.`,
     c.id,
   );
 

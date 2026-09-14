@@ -107,6 +107,10 @@ export interface AttributionEvidence {
   weight: number;
   matched: boolean;
   detail: string;
+  /** Optional: where this signal's weight comes from (measured / published / provisional). */
+  source?: string;
+  /** Optional: FATF red-flag category this signal belongs to. */
+  fatfCategory?: string;
 }
 
 export interface Attribution {
@@ -174,6 +178,7 @@ export interface GraphEdge {
   asset: string;
   usd: number;
   txCount: number;
+  /** ISO-8601 timestamp. */
   timestamp: string;
   risk: number;
 }
@@ -184,6 +189,14 @@ export interface CaseGraph {
   vaspPath: string[];
 }
 
+export interface TypologyEvidence {
+  signalId: string;
+  reason: string;
+  fatfCategory: string;
+  source: string;
+  points: number;
+}
+
 export interface Typology {
   id: string;
   name: string;
@@ -191,12 +204,18 @@ export interface Typology {
   severity: RiskBand;
   evidence: string;
   detail: string;
+  /** Per-signal contributions used for the evidence-basis disclosure. */
+  evidenceBasis?: TypologyEvidence[];
 }
 
 export interface RiskFactor {
   points: number;
   reason: string;
   category: string;
+  /** Optional: source label for the evidence-basis disclosure. */
+  source?: string;
+  /** Optional: FATF red-flag category for this signal. */
+  fatfCategory?: string;
 }
 
 export interface RiskProfile {

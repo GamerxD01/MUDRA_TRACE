@@ -147,13 +147,25 @@ export interface LiveWalletPayload {
   truncated: boolean;
   fetchedAt: string;
   explorer: string;
+  /** Bitcoin-only: address -> cluster id from common-input-ownership grouping. */
+  clusters?: Record<string, string>;
 }
 
-/** Primary wallet plus one level of expanded counterparties (hop 2). */
+/** Iterative bounded trace result. The primary wallet is at depth 0; every
+ *  discovered counterparty carries its actual hop distance from the subject. */
+export interface LiveTraceNode {
+  address: string;
+  payload: LiveWalletPayload;
+  depth: number;
+  parent?: string;
+}
+
 export interface LiveTrace {
   primary: LiveWalletPayload;
-  hops: { address: string; payload: LiveWalletPayload }[];
+  nodes: LiveTraceNode[];
   warnings: string[];
+  /** True when the trace stopped because it hit the configured hop or address cap. */
+  capped: boolean;
 }
 
 export interface LiveLookupError {

@@ -21,6 +21,13 @@ function isCustodialVasp(role?: AddressRole, type?: string): boolean {
   return role === "hot" || role === "deposit" || type === "VASP" || type === "Exchange";
 }
 
+function floorFromSettings(): number {
+  if (typeof window === "undefined") return DRAFT_FLOOR;
+  const v = window.localStorage.getItem("mudra-attribution-floor");
+  const n = v ? Number(v) : DRAFT_FLOOR;
+  return Number.isFinite(n) ? Math.min(95, Math.max(30, n)) : DRAFT_FLOOR;
+}
+
 /** Return the verdict that governs whether a SAHYOG request may be drafted.
  *  This is additive: it does not alter the underlying attribution score, but it
  *  caps the *actionable* confidence when critical evidence is missing or the
@@ -35,6 +42,7 @@ export function computeVerdict({
   hops,
   knownRole,
   knownType,
+  depthExhausted,
 }: {
   primaryChain: string;
   vaspName: string | null;
@@ -45,14 +53,19 @@ export function computeVerdict({
   hops: number;
   knownRole?: AddressRole | undefined;
   knownType?: string | undefined;
+  depthExhausted?: boolean;
 }): Verdict {
 
   if (!vaspName) {
     return {
       type: "NO_SERVABLE_ENDPOINT",
       confidenceCap: 0,
-      gate: "No known VASP, issuer or serviceable endpoint was reached from the traced wallet.",
-      reason: "Traced path ends in unattributed wallets or non-custodial services.",
+      gate: depthExhausted
+        ? `The trace reached its configured depth limit without finding a known exchange or serviceable endpoint.`
+        : "No known VASP, issuer or serviceable endpoint was reached from the traced wallet.",
+      reason: depthExhausted
+        ? "All reachable branches within the configured trace depth end in unattributed wallets or non-custodial services."
+        : "Traced path ends in unattributed wallets or non-custodial services.",
       label: verdictLabel("NO_SERVABLE_ENDPOINT"),
     };
   }
@@ -106,11 +119,12 @@ export function computeVerdict({
 
   // Second-hop or indirect routes: we can identify a reachable VASP but the
   // evidentiary basis is weaker.
-  if (vaspConfidence < DRAFT_FLOOR) {
+  const effectiveFloor = floorFromSettings();
+  if (vaspConfidence < effectiveFloor) {
     return {
       type: "INSUFFICIENT_EVIDENCE",
       confidenceCap: vaspConfidence,
-      gate: `Attribution confidence (${vaspConfidence.toFixed(1)}%) is below the drafting floor (${DRAFT_FLOOR}%).`,
+      gate: `Attribution confidence (${vaspConfidence.toFixed(1)}%) is below the drafting floor (${effectiveFloor}%).`,
       reason: "More direct deposits, repeat transfers, or higher-value concentration would raise confidence.",
       label: verdictLabel("INSUFFICIENT_EVIDENCE"),
     };
