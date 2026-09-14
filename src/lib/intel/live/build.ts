@@ -89,7 +89,7 @@ interface Counterparty {
   asset: string;
   amount: number;
   risk: number;
-  clusterId?: string;
+  clusterId?: string | undefined;
 }
 
 function resolveKnown(other: string, p: LiveWalletPayload): KnownAddress | undefined {
