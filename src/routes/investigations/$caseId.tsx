@@ -659,8 +659,8 @@ function CaseWorkspace() {
           </Panel>
         </TabsContent>
 
-        <TabsContent value="evidence" className="mt-4">
-          <Panel title="Evidence summary" bodyClassName="space-y-2">
+        <TabsContent value="evidence" className="mt-4 space-y-4">
+          <Panel title="Attribution evidence" bodyClassName="space-y-2">
             {top ? (
               top.evidence.map((e) => (
                 <div
@@ -671,17 +671,47 @@ function CaseWorkspace() {
                     {e.matched ? "✓" : "✕"}
                   </span>
                   <div className="flex-1">
-                    <div className="flex justify-between text-xs font-semibold">
+                    <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold">
                       <span>{e.label}</span>
-                      <span className="mono">{e.weight}%</span>
+                      <span className="mono">
+                        {e.weight}% · {e.source ?? "Provisional"}
+                      </span>
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">{e.detail}</p>
+                    {e.fatfCategory ? (
+                      <p className="mt-1 text-[0.5625rem] text-muted-foreground">FATF category: {e.fatfCategory}</p>
+                    ) : null}
                   </div>
                 </div>
               ))
             ) : (
               <p className="text-sm text-muted-foreground">No attribution evidence recorded.</p>
             )}
+          </Panel>
+
+          <Panel title="Scoring methodology" bodyClassName="space-y-2 text-xs text-muted-foreground">
+            <p>
+              Risk and attribution scores are computed by combining per-signal log-likelihood ratios
+              into a single probability via the logistic transform. Each signal declares its source:
+            </p>
+            <ul className="list-disc space-y-1 pl-4">
+              <li>
+                <strong>Measured</strong> — calibrated from reviewed cases with n and Wilson-score
+                confidence intervals.
+              </li>
+              <li>
+                <strong>Published prior</strong> — drawn from FATF/OFAC guidance or open academic work
+                (e.g. Meiklejohn et al. 2013 for Bitcoin common-input clustering).
+              </li>
+              <li>
+                <strong>Provisional</strong> — capped placeholder heuristics shown while reviewed data
+                is collected.
+              </li>
+            </ul>
+            <p>
+              A fresh install will show <em>NOT MEASURED / n=0</em> for any signal that has not yet
+              been calibrated. No score is silently defaulted to a preset percentage.
+            </p>
           </Panel>
         </TabsContent>
 
