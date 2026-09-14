@@ -68,7 +68,7 @@ export const lookupWallet = createServerFn({ method: "POST" })
           fetched.set(current.address.toLowerCase(), payload);
 
           const parent = current.address === root ? undefined : current.parent;
-          if (current.address !== root) {
+          if (current.address !== root && typeof parent === "string") {
             nodes.push({
               address: current.address,
               payload,
