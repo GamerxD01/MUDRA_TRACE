@@ -799,7 +799,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     };
   }
 
-  function candidateConfidence(c: VaspCandidate, rank: number): number {
+  function candidateConfidence(c: VaspCandidate): number {
     const signals: Signal[] = [];
     signals.push(
       newSignal(
@@ -821,16 +821,19 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
         ),
       );
     }
-    if (c.share >= 20) {
-      signals.push(
-        newSignal(
-          "vasp-share",
-          `${c.share}% value concentration`,
-          "transaction-size",
-          { kind: "capped-placeholder", note: "Value-concentration heuristic; measured calibration pending." },
-          true,
-        ),
+    if (c.share > 0) {
+      // Continuous value-share signal: the likelihood ratio grows with the share
+      // of traced value reaching this candidate, with no threshold cliff. Kept
+      // within provisional strength because the weight is not yet calibrated.
+      const shareSignal = newSignal(
+        "vasp-share",
+        `${c.share}% value concentration`,
+        "transaction-size",
+        { kind: "capped-placeholder", note: "Value-concentration heuristic (continuous); measured calibration pending." },
+        true,
       );
+      shareSignal.lr = 1 + 0.6 * (Math.min(100, c.share) / 100);
+      signals.push(shareSignal);
     }
     if (c.servable) {
       signals.push(
@@ -843,14 +846,34 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
         ),
       );
     }
-    const scored = combine(signals);
-    // Slight rank penalty to keep ordering visible in the score.
-    return Math.max(5, Math.min(100, scored.score - rank * 2));
+    return combine(signals).score;
   }
 
-  function scoreCandidate(c: VaspCandidate) {
-    return (c.servable ? 10000 : 0) - c.hops * 1000 + c.evidenceQuality * 100 + c.share;
+  /** Merge duplicate discoveries of the same address (found via several branches). */
+  function dedupeCandidates(list: VaspCandidate[]): VaspCandidate[] {
+    const byAddress = new Map<string, VaspCandidate>();
+    for (const c of list) {
+      const key = c.depositAddress.toLowerCase();
+      const existing = byAddress.get(key);
+      if (!existing) {
+        byAddress.set(key, { ...c });
+        continue;
+      }
+      existing.share = Math.min(100, existing.share + c.share);
+      existing.hops = Math.min(existing.hops, c.hops);
+      existing.evidenceQuality = Math.max(existing.evidenceQuality, c.evidenceQuality);
+      existing.servable = existing.servable || c.servable;
+      if (c.claim === "attributed_deposit") existing.claim = "attributed_deposit";
+      if (c.direction === "outbound") existing.direction = "outbound";
+    }
+    return [...byAddress.values()];
   }
+
+  /** Single canonical ordering: the scored probability, then proximity. */
+  function rankCandidates(list: VaspCandidate[]): VaspCandidate[] {
+    return list.sort((a, b) => b.confidence - a.confidence || a.hops - b.hops);
+  }
+
 
   // Direct VASP contacts from the primary wallet.
   const directVasp = hop1
