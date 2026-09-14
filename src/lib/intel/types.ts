@@ -211,6 +211,10 @@ export interface RiskFactor {
   points: number;
   reason: string;
   category: string;
+  /** Optional: source label for the evidence-basis disclosure. */
+  source?: string;
+  /** Optional: FATF red-flag category for this signal. */
+  fatfCategory?: string;
 }
 
 export interface RiskProfile {
