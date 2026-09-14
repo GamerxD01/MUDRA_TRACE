@@ -89,6 +89,12 @@ interface Counterparty {
   asset: string;
   amount: number;
   risk: number;
+  clusterId?: string;
+}
+
+function resolveKnown(other: string, p: LiveWalletPayload): KnownAddress | undefined {
+  // Direct tag or, for Bitcoin, common-input-ownership cluster fallback.
+  return lookupKnown(other, p.chain) ?? lookupKnownWithCluster(other, p.chain as Chain, p.clusters);
 }
 
 function aggregate(p: LiveWalletPayload): Counterparty[] {
@@ -96,15 +102,20 @@ function aggregate(p: LiveWalletPayload): Counterparty[] {
   const map = new Map<string, Counterparty>();
   for (const t of p.transfers) {
     const outbound = t.from.toLowerCase() === me;
-    const other = outbound ? t.to : t.from;
-    if (!other || other.toLowerCase() === me) continue;
-    const known = lookupKnown(other, p.chain);
+    let otherRaw = outbound ? t.to : t.from;
+    if (!otherRaw || otherRaw.toLowerCase() === me) continue;
+
+    // Strip synthetic cluster marker added by the Bitcoin provider for display
+    // resolution through lookupKnownWithCluster.
+    const isClusterMarker = otherRaw.toLowerCase().startsWith("cluster:");
+    const lookupAddr = isClusterMarker ? otherRaw.slice(8) : otherRaw;
+    const known = resolveKnown(lookupAddr, p);
     const usd = usdOf(t, p);
-    const key = other.toLowerCase();
+    const key = otherRaw.toLowerCase();
     const c =
       map.get(key) ??
       ({
-        address: other,
+        address: otherRaw,
         known,
         label: known?.name ?? "UNATTRIBUTED WALLET",
         inUsd: 0,
@@ -115,6 +126,7 @@ function aggregate(p: LiveWalletPayload): Counterparty[] {
         asset: t.asset,
         amount: 0,
         risk: known?.risk ?? 52,
+        clusterId: p.clusters?.[lookupAddr.toLowerCase()],
       } satisfies Counterparty);
     if (outbound) c.outUsd += usd;
     else c.inUsd += usd;
