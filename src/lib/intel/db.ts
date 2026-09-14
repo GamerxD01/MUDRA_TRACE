@@ -166,6 +166,11 @@ export function normaliseCasePayload(payload: CasePayload): CasePayload {
     riskProfile: {
       ...(inv.riskProfile ?? ({} as Investigation["riskProfile"])),
       categories: inv.riskProfile?.categories ?? [],
+      factors: (inv.riskProfile?.factors ?? []).map((f) => ({
+        ...f,
+        source: f.source ?? "Provisional",
+        fatfCategory: f.fatfCategory ?? f.category,
+      })),
     },
     attributions: (inv.attributions ?? []).map((a) => ({
       ...a,
