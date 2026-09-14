@@ -6,9 +6,7 @@ import type { CaseGraph } from "@/lib/intel/types";
  * the surrounding page painting immediately; the placeholder reserves the exact
  * height so nothing shifts when it arrives.
  */
-const FlowGraphImpl = lazy(() =>
-  import("./FlowGraph").then((m) => ({ default: m.FlowGraph })),
-);
+const FlowGraphImpl = lazy(() => import("./FlowGraph").then((m) => ({ default: m.FlowGraph })));
 
 interface Props {
   graph: CaseGraph;

@@ -73,7 +73,9 @@ export async function saveCase(built: BuiltLiveCase): Promise<void> {
     vasp: t.vasp,
   }));
   for (let i = 0; i < rows.length; i += 500) {
-    const { error: txError } = await supabase.from("case_transactions").insert(rows.slice(i, i + 500));
+    const { error: txError } = await supabase
+      .from("case_transactions")
+      .insert(rows.slice(i, i + 500));
     if (txError) throw new Error(txError.message);
   }
 }
@@ -181,7 +183,6 @@ export function normaliseCasePayload(payload: CasePayload): CasePayload {
   };
   return { ...payload, investigation };
 }
-
 
 export interface TxQuery {
   caseId: string;
@@ -306,7 +307,11 @@ export async function deleteCase(id: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
-export async function updateCaseStatus(id: string, status: Investigation["status"], payload: unknown) {
+export async function updateCaseStatus(
+  id: string,
+  status: Investigation["status"],
+  payload: unknown,
+) {
   const { error } = await supabase
     .from("cases")
     .update({
@@ -390,9 +395,10 @@ export async function loadAcks(): Promise<string[]> {
 
 export async function saveAcks(ids: string[]) {
   if (!ids.length) return;
-  const { error } = await supabase
-    .from("alert_acks")
-    .upsert(ids.map((alert_id) => ({ alert_id })), { onConflict: "alert_id" });
+  const { error } = await supabase.from("alert_acks").upsert(
+    ids.map((alert_id) => ({ alert_id })),
+    { onConflict: "alert_id" },
+  );
   if (error) throw new Error(error.message);
 }
 

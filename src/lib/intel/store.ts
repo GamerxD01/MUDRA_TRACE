@@ -225,7 +225,9 @@ export async function trackWallet(
   try {
     await upsertTracked(row);
   } catch {
-    toast.warning("Tracking started, but it could not be saved — it will stop when you close the app");
+    toast.warning(
+      "Tracking started, but it could not be saved — it will stop when you close the app",
+    );
   }
   void sweepTracked();
 }
@@ -303,9 +305,7 @@ export async function sweepTracked(manual = false) {
           rebuilt.investigation.opened = meta.opened;
           // Update in place and write only the case record — re-saving the
           // whole ledger on every detection is what made tracking feel heavy.
-          liveCases = liveCases.map((c) =>
-            c.investigation.id === meta.id ? rebuilt : c,
-          );
+          liveCases = liveCases.map((c) => (c.investigation.id === meta.id ? rebuilt : c));
           emit();
           const { transactions: _tx, ...payload } = rebuilt;
           void updateCaseStatus(meta.id, rebuilt.investigation.status, payload).catch(
@@ -322,7 +322,9 @@ export async function sweepTracked(manual = false) {
       );
       void touchTracked(t.caseId, t.address, stamp).catch(() => undefined);
     } catch (err) {
-      failures.push(`${t.address.slice(0, 10)}… — ${err instanceof Error ? err.message : "check failed"}`);
+      failures.push(
+        `${t.address.slice(0, 10)}… — ${err instanceof Error ? err.message : "check failed"}`,
+      );
     }
   }
 
@@ -560,7 +562,10 @@ export function useRequests(): VaspRequest[] {
 }
 
 const memoStats = memoByVersion(() =>
-  deriveStats(liveCases, requests.filter((r) => r.status === "SENT" || r.status === "DRAFT").length),
+  deriveStats(
+    liveCases,
+    requests.filter((r) => r.status === "SENT" || r.status === "DRAFT").length,
+  ),
 );
 
 export function useStats() {
