@@ -1,4 +1,5 @@
 import type { LiveChain, LiveTransfer, LiveWalletPayload } from "./types";
+import { lookupKnown } from "../known-addresses";
 
 type EvmChain = Exclude<LiveChain, "Tron" | "Bitcoin" | "Solana">;
 
