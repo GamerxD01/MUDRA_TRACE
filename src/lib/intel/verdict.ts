@@ -113,11 +113,12 @@ export function computeVerdict({
 
   // Second-hop or indirect routes: we can identify a reachable VASP but the
   // evidentiary basis is weaker.
-  if (vaspConfidence < DRAFT_FLOOR) {
+  const effectiveFloor = floorFromSettings();
+  if (vaspConfidence < effectiveFloor) {
     return {
       type: "INSUFFICIENT_EVIDENCE",
       confidenceCap: vaspConfidence,
-      gate: `Attribution confidence (${vaspConfidence.toFixed(1)}%) is below the drafting floor (${DRAFT_FLOOR}%).`,
+      gate: `Attribution confidence (${vaspConfidence.toFixed(1)}%) is below the drafting floor (${effectiveFloor}%).`,
       reason: "More direct deposits, repeat transfers, or higher-value concentration would raise confidence.",
       label: verdictLabel("INSUFFICIENT_EVIDENCE"),
     };
