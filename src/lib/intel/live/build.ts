@@ -926,7 +926,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
         asset: p.asset,
         usd: 0,
         txCount: 0,
-        timestamp: p.fetchedAt,
+        timestamp: c.lastTs ? iso(c.lastTs) : p.fetchedAt,
         risk,
       });
     }
