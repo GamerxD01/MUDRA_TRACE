@@ -320,7 +320,7 @@ export async function generateReportPdf(
   heading(ctx, "13. Technical appendix", c.id);
   para(
     ctx,
-    `Data sources: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved ${utc(c.updated)}. Balances, transfers and counterparties are as reported by those sources. Entity attribution is matched against a curated public registry of exchange, mixer, bridge and swap-router addresses; attribution confidence, risk scores, typology detections and verdicts are Mudra Trace computations over that data, not third-party intelligence feeds. All timestamps UTC.`,
+    `Data sources: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved ${utc(c.updated)}. Balances, transfers and counterparties are as reported by those sources. Entity attribution is matched against a curated public registry of exchange, mixer, bridge and swap-router addresses. For Bitcoin, common-input-ownership clustering (Meiklejohn et al. 2013) is applied to the fetched transaction set to group co-spent addresses. Attribution confidence, risk scores, typology detections and verdicts are Mudra Trace computations over that data, not third-party intelligence feeds. All timestamps UTC.`,
     c.id,
   );
 
