@@ -163,7 +163,8 @@ export function NewInvestigation({ trigger }: { trigger?: React.ReactNode }) {
           <DialogTitle className="tracking-tight">Wallet Investigation</DialogTitle>
           <DialogDescription>
             Reads real on-chain data from Etherscan V2, TronGrid, mempool.space and Solana RPC. Risk
-            scores, typologies and attribution confidence are Mudra Trace computations over that data.
+            scores, typologies and attribution confidence are computed by summing per-signal
+            log-likelihood ratios; provisional signals are capped and labelled.
           </DialogDescription>
         </DialogHeader>
 
