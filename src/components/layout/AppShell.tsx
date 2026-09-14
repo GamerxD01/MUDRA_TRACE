@@ -73,11 +73,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     hydrateLiveCases();
   }, []);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const alerts = useAlerts();
   const cases = useCases();
   const trackedWallets = useTracked();
   const tracking = useTracking();
-  const openAlerts = alerts.filter((a) => !a.ack).length;
+  const openAlerts = useOpenAlertCount();
 
   return (
     <div className="flex min-h-screen">
