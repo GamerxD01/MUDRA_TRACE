@@ -60,8 +60,12 @@ export function computeVerdict({
     return {
       type: "NO_SERVABLE_ENDPOINT",
       confidenceCap: 0,
-      gate: "No known VASP, issuer or serviceable endpoint was reached from the traced wallet.",
-      reason: "Traced path ends in unattributed wallets or non-custodial services.",
+      gate: depthExhausted
+        ? `The trace reached its configured depth limit without finding a known exchange or serviceable endpoint.`
+        : "No known VASP, issuer or serviceable endpoint was reached from the traced wallet.",
+      reason: depthExhausted
+        ? "All reachable branches within the configured trace depth end in unattributed wallets or non-custodial services."
+        : "Traced path ends in unattributed wallets or non-custodial services.",
       label: verdictLabel("NO_SERVABLE_ENDPOINT"),
     };
   }
