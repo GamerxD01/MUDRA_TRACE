@@ -468,22 +468,29 @@ export function useSync() {
 }
 
 export function useEntities() {
-  return deriveEntities(useLiveCases());
+  const cases = useLiveCases();
+  return cases === EMPTY ? EMPTY_ENTITIES : memoEntities();
 }
 
 export function useAttributions() {
-  return deriveAttributions(useLiveCases());
+  const cases = useLiveCases();
+  return cases === EMPTY ? EMPTY_ATTRIBUTIONS : memoAttributions();
 }
 
 export function useAlerts(): Alert[] {
   const cases = useLiveCases();
-  const ssr = useSsr();
-  const set = new Set(ssr ? [] : acks);
-  return deriveAlerts(cases).map((a) => ({ ...a, ack: set.has(a.id) }));
+  if (cases === EMPTY) return EMPTY;
+  return memoAlerts();
+}
+
+/** Cheap subscription for the sidebar badge — avoids deriving the full alert list. */
+export function useOpenAlertCount(): number {
+  return useAlerts().filter((a) => !a.ack).length;
 }
 
 export function useFeed() {
-  return deriveFeed(useLiveCases());
+  const cases = useLiveCases();
+  return cases === EMPTY ? EMPTY_FEED : memoFeed();
 }
 
 export function useRequests(): VaspRequest[] {
