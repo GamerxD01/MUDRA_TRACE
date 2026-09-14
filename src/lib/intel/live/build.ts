@@ -974,12 +974,32 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     }
   }
 
-  vaspCandidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
-  for (const [i, c] of vaspCandidates.entries()) {
-    c.confidence = candidateConfidence(c, i);
+  const mergedCandidates = dedupeCandidates(vaspCandidates);
+  for (const c of mergedCandidates) {
+    c.confidence = candidateConfidence(c);
+  }
+  const rankedCandidates = rankCandidates(mergedCandidates);
+
+  // Canonical "nearest VASP": a servable custodial route wins over context-only
+  // contacts; then fewest hops; then the higher scored confidence. Every screen
+  // reads this same definition.
+  const nearest =
+    rankedCandidates.length
+      ? rankedCandidates.reduce((a, b) => {
+          if (a.servable !== b.servable) return a.servable ? a : b;
+          if (a.hops !== b.hops) return a.hops < b.hops ? a : b;
+          return b.confidence > a.confidence ? b : a;
+        })
+      : null;
+
+  // Keep the attribution's hop count consistent with the canonical candidate list.
+  if (vaspAddress) {
+    const attributed = rankedCandidates.find(
+      (c) => c.depositAddress.toLowerCase() === vaspAddress.toLowerCase(),
+    );
+    if (attributed) vaspHops = attributed.hops;
   }
 
-  const nearest = vaspCandidates.length ? vaspCandidates.reduce((a, b) => (b.hops < a.hops ? b : a)) : null;
 
   const vaspPath = vaspNodeId ? (vaspVia ? ["n0", vaspVia, vaspNodeId] : ["n0", vaspNodeId]) : ["n0"];
 
