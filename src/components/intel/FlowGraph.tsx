@@ -242,12 +242,11 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
           drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
         }}
         onMouseMove={(e) => {
-          if (!drag.current) return;
-          setView((v) => ({
-            ...v,
-            x: drag.current!.vx + (e.clientX - drag.current!.x),
-            y: drag.current!.vy + (e.clientY - drag.current!.y),
-          }));
+          const d = drag.current;
+          if (!d) return;
+          const dx = e.clientX - d.x;
+          const dy = e.clientY - d.y;
+          setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
         }}
         onMouseUp={() => (drag.current = null)}
         onMouseLeave={() => (drag.current = null)}
