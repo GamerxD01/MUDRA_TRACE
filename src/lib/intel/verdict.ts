@@ -42,6 +42,7 @@ export function computeVerdict({
   hops,
   knownRole,
   knownType,
+  depthExhausted,
 }: {
   primaryChain: string;
   vaspName: string | null;
@@ -52,6 +53,7 @@ export function computeVerdict({
   hops: number;
   knownRole?: AddressRole | undefined;
   knownType?: string | undefined;
+  depthExhausted?: boolean;
 }): Verdict {
 
   if (!vaspName) {
