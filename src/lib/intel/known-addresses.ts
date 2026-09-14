@@ -147,6 +147,36 @@ export function lookupKnown(address: string, chain?: Chain): KnownAddress | unde
   return (chain ? CHAIN_RAW[chainKey(normalised, chain)] : undefined) ?? RAW[normalised];
 }
 
+/**
+ * Cluster-aware attribution fallback. If an address is not directly known,
+ * consult an optional address->clusterId map and, if any other address in the
+ * same cluster is known, return a synthetic low-confidence record. This is used
+ * by Bitcoin common-input-ownership grouping computed from on-chain data.
+ */
+export function lookupKnownWithCluster(
+  address: string,
+  chain: Chain | undefined,
+  clusters: Record<string, string> | undefined,
+): KnownAddress | undefined {
+  const direct = lookupKnown(address, chain);
+  if (direct) return direct;
+  if (!clusters || chain !== "Bitcoin") return undefined;
+  const cid = clusters[address.toLowerCase()];
+  if (!cid) return undefined;
+  for (const [addr, addrCid] of Object.entries(clusters)) {
+    if (addrCid !== cid) continue;
+    const known = lookupKnown(addr, chain);
+    if (known) {
+      return {
+        ...known,
+        confidence: "medium",
+        source: `${known.source ?? "public tag"} (via co-spend cluster)`,
+      };
+    }
+  }
+  return undefined;
+}
+
 export const KNOWN_ADDRESS_COUNT = Object.keys(RAW).length + Object.keys(CHAIN_RAW).length;
 
 /** Roles that represent a lawful-disclosure route (a real service holding KYC). */
