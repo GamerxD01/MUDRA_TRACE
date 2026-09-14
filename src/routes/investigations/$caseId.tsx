@@ -299,10 +299,10 @@ function CaseWorkspace() {
           </Panel>
 
           <div className="space-y-5">
-            <Panel title="Detected typologies" bodyClassName="space-y-2">
+          <Panel title="Detected typologies" bodyClassName="space-y-2">
               {c.typologies.map((t) => (
-                <div key={t.id} className="rounded-sm border border-border bg-surface/60 p-2.5">
-                  <div className="flex items-center justify-between">
+                <details key={t.id} className="group rounded-sm border border-border bg-surface/60 p-2.5">
+                  <summary className="flex cursor-pointer list-none items-center justify-between">
                     <span className="text-xs font-semibold tracking-wider uppercase">{t.name}</span>
                     <span
                       className={cn(
@@ -312,14 +312,24 @@ function CaseWorkspace() {
                     >
                       {t.severity}
                     </span>
-                  </div>
+                  </summary>
                   <div className="mt-1.5">
                     <Meter value={t.confidence} />
                   </div>
                   <div className="mono mt-1 text-[0.625rem] text-muted-foreground">
                     {t.confidence}% · {t.evidence}
                   </div>
-                </div>
+                  {t.evidenceBasis?.length ? (
+                    <ul className="mt-2 space-y-1 border-t border-border pt-2 text-[0.625rem] text-muted-foreground">
+                      {t.evidenceBasis.map((e) => (
+                        <li key={e.signalId} className="flex items-start justify-between gap-2">
+                          <span className="flex-1">{e.reason}</span>
+                          <span className="shrink-0 text-[0.5625rem] text-foreground/70">{e.source}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </details>
               ))}
             </Panel>
             <Panel title="Where the funds landed" bodyClassName="space-y-2">
