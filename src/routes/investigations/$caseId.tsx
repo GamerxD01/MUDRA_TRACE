@@ -24,7 +24,7 @@ import {
   RiskGauge,
   Tag,
 } from "@/components/intel/primitives";
-import { FlowGraph } from "@/components/intel/FlowGraph";
+import { LazyFlowGraph } from "@/components/intel/LazyFlowGraph";
 import { Copilot } from "@/components/intel/Copilot";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -481,7 +481,7 @@ function CaseWorkspace() {
         </TabsContent>
 
         <TabsContent value="fund flow" className="mt-4">
-          <FlowGraph graph={c.graph} vaspName={c.vasp} height={600} />
+          <LazyFlowGraph graph={c.graph} vaspName={c.vasp} height={600} />
         </TabsContent>
 
         <TabsContent value="entities" className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">

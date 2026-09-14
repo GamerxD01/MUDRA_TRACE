@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
 import { PageHeader } from "@/components/intel/primitives";
-import { FlowGraph } from "@/components/intel/FlowGraph";
+import { LazyFlowGraph } from "@/components/intel/LazyFlowGraph";
 import { Copilot } from "@/components/intel/Copilot";
 import { EmptyState } from "@/components/intel/EmptyState";
 
@@ -58,7 +58,7 @@ function GraphPage() {
           </select>
         }
       />
-      <FlowGraph graph={activeCase.graph} vaspName={activeCase.vasp} height={640} />
+      <LazyFlowGraph graph={activeCase.graph} vaspName={activeCase.vasp} height={640} />
       <Copilot activeCase={activeCase} />
     </>
   );
