@@ -1153,7 +1153,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     txCount: p.transfers.length,
     counterparties: cps.length,
     riskScore: riskProfile.score,
-    vaspProximityHops: vaspName ? vaspHops : nearest?.hops ?? null,
+    vaspProximityHops: nearest?.hops ?? null,
     attributionConfidence: attributions[0]?.confidence ?? null,
     entityId: "live",
   };
