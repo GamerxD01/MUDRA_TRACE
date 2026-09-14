@@ -526,10 +526,10 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
             block,
             kind: "native",
           });
-          // Also copy the cluster assignment for the destination.
-          const destCid = clusters.get(o.scriptpubkey_address!.toLowerCase());
-          if (destCid) {
-            clusters.set(o.scriptpubkey_address!.toLowerCase(), destCid);
+          // Record the destination address in the same cluster as this wallet if known.
+          const myCid = clusters.get(me.toLowerCase());
+          if (myCid) {
+            clusters.set(o.scriptpubkey_address!.toLowerCase(), myCid);
           }
         }
       }
