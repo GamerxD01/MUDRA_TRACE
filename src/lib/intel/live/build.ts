@@ -1060,8 +1060,8 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     .reverse()
     .map((t) => {
       const outbound = t.from.toLowerCase() === me;
-      const other = outbound ? t.to : t.from;
-      const known = lookupKnown(other, chain);
+      let other = outbound ? t.to : t.from;
+      const known = resolveKnown(other, p);
       const d = new Date(t.ts * 1000);
       return {
         date: d.toUTCString().slice(5, 16).toUpperCase(),
