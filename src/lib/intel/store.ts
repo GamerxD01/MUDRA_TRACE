@@ -428,6 +428,7 @@ function memoByVersion<T>(fn: () => T): () => T {
 const EMPTY_ENTITIES = deriveEntities([]);
 const EMPTY_ATTRIBUTIONS = deriveAttributions([]);
 const EMPTY_FEED = deriveFeed([]);
+const EMPTY_STATS = deriveStats([], 0);
 
 const memoInvestigations = memoByVersion(() => liveCases.map((c) => c.investigation));
 const memoEntities = memoByVersion(() => deriveEntities(liveCases));
@@ -529,10 +530,13 @@ export function useRequests(): VaspRequest[] {
   return useSsr() ? EMPTY : requests;
 }
 
+const memoStats = memoByVersion(() =>
+  deriveStats(liveCases, requests.filter((r) => r.status === "SENT" || r.status === "DRAFT").length),
+);
+
 export function useStats() {
-  const cases = useLiveCases();
-  const reqs = useRequests();
-  return deriveStats(cases, reqs.filter((r) => r.status === "SENT" || r.status === "DRAFT").length);
+  useVersion();
+  return useSsr() ? EMPTY_STATS : memoStats();
 }
 
 /* ---------------- tracking hooks ---------------- */
