@@ -1203,7 +1203,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     timeline,
     graph,
     attributions,
-    vaspCandidates: vaspCandidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a)).slice(0, 10),
+    vaspCandidates: rankedCandidates.slice(0, 10),
     verdictType: verdict.type,
     verdictReason: verdict.type === "NO_SERVABLE_ENDPOINT" ? noEndpointReason : verdict.reason,
   };
