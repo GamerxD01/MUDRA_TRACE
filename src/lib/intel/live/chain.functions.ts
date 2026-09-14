@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { isValidAddress, type LiveChain, type LiveLookupResult, type LiveTrace } from "./types";
+import { isValidAddress, type LiveChain, type LiveLookupResult, type LiveTrace, type LiveTraceNode } from "./types";
 import { LIVE_CHAINS } from "./types";
 import { lookupKnown } from "../known-addresses";
 
@@ -7,7 +7,14 @@ interface LookupInput {
   address: string;
   chain: LiveChain;
   expand?: boolean;
+  /** Maximum depth from the subject wallet. Default 6, capped at 20. */
+  maxDepth?: number;
+  /** Maximum total unique addresses visited. Default 30. */
+  maxAddresses?: number;
 }
+
+const DEFAULT_MAX_DEPTH = 6;
+const DEFAULT_MAX_ADDRESSES = 30;
 
 export const lookupWallet = createServerFn({ method: "POST" })
   .inputValidator((input: LookupInput) => {
@@ -15,40 +22,92 @@ export const lookupWallet = createServerFn({ method: "POST" })
     const chain = input?.chain;
     if (!LIVE_CHAINS.includes(chain)) throw new Error(`Unsupported network: ${String(chain)}`);
     if (!isValidAddress(address, chain)) throw new Error(`That is not a valid ${chain} address`);
-    return { address, chain, expand: input.expand !== false };
+    const maxDepth = Math.min(20, Math.max(2, Math.round(input?.maxDepth ?? DEFAULT_MAX_DEPTH)));
+    const maxAddresses = Math.min(100, Math.max(5, Math.round(input?.maxAddresses ?? DEFAULT_MAX_ADDRESSES)));
+    return { address, chain, expand: input.expand !== false, maxDepth, maxAddresses };
   })
   .handler(async ({ data }): Promise<LiveLookupResult> => {
     const { fetchWallet } = await import("./provider.server");
     try {
-      const primary = await fetchWallet(data.chain, data.address);
       const warnings: string[] = [];
-      const hops: LiveTrace["hops"] = [];
+      const root = data.address.toLowerCase();
+      const primary = await fetchWallet(data.chain, data.address);
+      const nodes: LiveTraceNode[] = [];
+      const fetched = new Map<string, LiveWalletPayload>();
+      fetched.set(root, primary);
 
       if (data.expand && primary.transfers.length > 0) {
-        // Expand the highest-value unattributed outbound counterparties so the
-        // trace can reach an exchange at hop 2.
-        const me = primary.address.toLowerCase();
-        const totals = new Map<string, number>();
-        for (const t of primary.transfers) {
-          if (t.from.toLowerCase() !== me) continue;
-          if (!t.to || t.to.toLowerCase() === me) continue;
-          if (lookupKnown(t.to, data.chain)) continue;
-          const usd = t.asset === primary.asset ? t.value * primary.nativePriceUsd : t.value;
-          totals.set(t.to, (totals.get(t.to) ?? 0) + usd);
-        }
-        const targets = [...totals.entries()]
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 5)
-          .map(([addr]) => addr);
+        // Iterative bounded frontier expansion. At each level, pick the highest-
+        // value unattributed outbound counterparties and fetch them. Stop
+        // following a branch once it reaches a known custodial VASP.
+        const visited = new Set<string>([root]);
+        let frontier: { address: string; depth: number; parent: string; priority: number }[] = [
+          { address: root, depth: 0, parent: "", priority: 0 },
+        ];
 
-        const results = await Promise.allSettled(
-          targets.map((addr) => fetchWallet(data.chain, addr)),
-        );
-        results.forEach((r, i) => {
-          const addr = targets[i]!;
-          if (r.status === "fulfilled") hops.push({ address: addr, payload: r.value });
-          else warnings.push(`Could not expand ${addr.slice(0, 10)}…`);
-        });
+        while (frontier.length && visited.size < data.maxAddresses) {
+          const current = frontier.shift()!;
+          if (current.depth >= data.maxDepth) continue;
+
+          const payload =
+            current.address === root
+              ? primary
+              : fetched.get(current.address.toLowerCase()) ??
+                (await fetchWallet(data.chain, current.address).catch((e) => {
+                  warnings.push(`Could not expand ${current.address.slice(0, 10)}…: ${e instanceof Error ? e.message : "failed"}`);
+                  return null;
+                }));
+          if (!payload) continue;
+          fetched.set(current.address.toLowerCase(), payload);
+
+          const parent = current.address === root ? undefined : current.parent;
+          if (current.address !== root) {
+            nodes.push({
+              address: current.address,
+              payload,
+              depth: current.depth,
+              parent,
+            });
+          }
+
+          const me = payload.address.toLowerCase();
+          const totals = new Map<string, number>();
+          for (const t of payload.transfers) {
+            if (t.from.toLowerCase() !== me) continue;
+            if (!t.to || t.to.toLowerCase() === me) continue;
+            const addr = t.to.toLowerCase();
+            // Stop expanding a branch when it reaches a known custodial VASP.
+            const known = lookupKnown(addr, data.chain);
+            if (known && (known.role === "hot" || known.role === "deposit")) continue;
+            if (visited.has(addr)) continue;
+            const u = t.asset === payload.asset ? t.value * payload.nativePriceUsd : t.value;
+            totals.set(addr, (totals.get(addr) ?? 0) + u);
+          }
+
+          const nextDepth = current.depth + 1;
+          const top = [...totals.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([addr, priority]) => ({ address: addr, depth: nextDepth, parent: current.address, priority }));
+
+          for (const n of top) {
+            if (visited.has(n.address)) continue;
+            visited.add(n.address);
+            if (visited.size > data.maxAddresses) {
+              warnings.push(
+                `Trace stopped at ${data.maxAddresses} visited addresses (${data.maxDepth} hop maximum).`,
+              );
+              break;
+            }
+            frontier.push(n);
+          }
+          // Prioritise deeper expansion by highest current value.
+          frontier = frontier.sort((a, b) => b.priority - a.priority);
+        }
+
+        if (visited.size >= data.maxAddresses && !warnings.some((w) => w.includes("Trace stopped"))) {
+          warnings.push(`Trace reached the configured address cap (${data.maxAddresses}).`);
+        }
       }
 
       if (primary.transfers.length === 0) {
@@ -58,7 +117,7 @@ export const lookupWallet = createServerFn({ method: "POST" })
         warnings.push("History capped at the most recent transfers by the data provider.");
       }
 
-      return { primary, hops, warnings };
+      return { primary, nodes, warnings, capped: nodes.length > 0 && !warnings.some((w) => w.includes("address cap")) };
     } catch (e) {
       return { error: e instanceof Error ? e.message : "Lookup failed" };
     }
