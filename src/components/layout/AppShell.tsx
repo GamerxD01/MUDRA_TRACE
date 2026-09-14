@@ -24,8 +24,8 @@ import {
   hydrateLiveCases,
   sweepTracked,
   useActiveCase,
-  useAlerts,
   useCases,
+  useOpenAlertCount,
   useTracked,
   useTracking,
 } from "@/lib/intel/store";
@@ -73,11 +73,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     hydrateLiveCases();
   }, []);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const alerts = useAlerts();
   const cases = useCases();
   const trackedWallets = useTracked();
   const tracking = useTracking();
-  const openAlerts = alerts.filter((a) => !a.ack).length;
+  const openAlerts = useOpenAlertCount();
 
   return (
     <div className="flex min-h-screen">
@@ -109,6 +108,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Link
                     key={item.to}
                     to={item.to}
+                    preload="intent"
                     className={cn(
                       "group relative mb-0.5 flex items-center gap-2.5 rounded-sm py-2 pr-2.5 pl-3.5 text-[0.8125rem] transition-colors",
                       active

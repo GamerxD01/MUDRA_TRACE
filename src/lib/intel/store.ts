@@ -10,6 +10,8 @@ import {
   deleteTracked,
   insertNote,
   loadAcks,
+  loadCaseSamples,
+  loadCaseShells,
   loadCases,
   loadNotes,
   loadRequests,
@@ -79,8 +81,9 @@ export function hydrateLiveCases() {
   emit();
   void (async () => {
     try {
+      // Case records first so the caseload paints, then the ledger samples.
       const [cases, notes, reqs, ackIds, tw] = await Promise.all([
-        loadCases(),
+        loadCaseShells(),
         loadNotes(),
         loadRequests(),
         loadAcks(),
@@ -94,6 +97,15 @@ export function hydrateLiveCases() {
       activeCaseId = liveCases[0]?.investigation.id ?? null;
       syncState = "ready";
       syncError = null;
+      emit();
+
+      if (cases.length) {
+        const samples = await loadCaseSamples(cases.map((c) => c.investigation.id));
+        liveCases = liveCases.map((c) => ({
+          ...c,
+          transactions: samples[c.investigation.id] ?? c.transactions,
+        }));
+      }
       startTracker();
     } catch (e) {
       syncState = "error";
@@ -176,7 +188,15 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 function startTracker() {
   if (pollTimer || typeof window === "undefined") return;
-  pollTimer = setInterval(() => void sweepTracked(), POLL_MS);
+  // Skip checks while the tab is in the background — they only cost time and
+  // provider quota when nobody is looking. A sweep runs again on focus.
+  pollTimer = setInterval(() => {
+    if (document.visibilityState !== "visible") return;
+    void sweepTracked();
+  }, POLL_MS);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void sweepTracked();
+  });
 }
 
 function caseMeta(id: string) {
@@ -205,7 +225,9 @@ export async function trackWallet(
   try {
     await upsertTracked(row);
   } catch {
-    toast.warning("Tracking started, but it could not be saved — it will stop when you close the app");
+    toast.warning(
+      "Tracking started, but it could not be saved — it will stop when you close the app",
+    );
   }
   void sweepTracked();
 }
@@ -281,7 +303,14 @@ export async function sweepTracked(manual = false) {
           });
           rebuilt.investigation.status = meta.status;
           rebuilt.investigation.opened = meta.opened;
-          await addLiveCase(rebuilt);
+          // Update in place and write only the case record — re-saving the
+          // whole ledger on every detection is what made tracking feel heavy.
+          liveCases = liveCases.map((c) => (c.investigation.id === meta.id ? rebuilt : c));
+          emit();
+          const { transactions: _tx, ...payload } = rebuilt;
+          void updateCaseStatus(meta.id, rebuilt.investigation.status, payload).catch(
+            () => undefined,
+          );
         }
         toast.warning(
           `${fresh.length} new movement${fresh.length > 1 ? "s" : ""} on ${t.address.slice(0, 10)}…`,
@@ -293,7 +322,9 @@ export async function sweepTracked(manual = false) {
       );
       void touchTracked(t.caseId, t.address, stamp).catch(() => undefined);
     } catch (err) {
-      failures.push(`${t.address.slice(0, 10)}… — ${err instanceof Error ? err.message : "check failed"}`);
+      failures.push(
+        `${t.address.slice(0, 10)}… — ${err instanceof Error ? err.message : "check failed"}`,
+      );
     }
   }
 
@@ -407,12 +438,45 @@ export function walletForAddress(address: string): Wallet | undefined {
 
 const EMPTY: never[] = [];
 
+/**
+ * Derivations (alerts, entities, stats, feed) are pure functions of the
+ * caseload. Cache each against the store version so a re-render — of which
+ * there are many, the sidebar alone renders on every page — reuses the last
+ * result instead of walking every ledger again.
+ */
+function memoByVersion<T>(fn: () => T): () => T {
+  let seen = -1;
+  let value: T;
+  return () => {
+    if (seen !== version) {
+      value = fn();
+      seen = version;
+    }
+    return value;
+  };
+}
+
+const EMPTY_ENTITIES = deriveEntities([]);
+const EMPTY_ATTRIBUTIONS = deriveAttributions([]);
+const EMPTY_FEED = deriveFeed([]);
+const EMPTY_STATS = deriveStats([], 0);
+
+const memoInvestigations = memoByVersion(() => liveCases.map((c) => c.investigation));
+const memoEntities = memoByVersion(() => deriveEntities(liveCases));
+const memoAttributions = memoByVersion(() => deriveAttributions(liveCases));
+const memoFeed = memoByVersion(() => deriveFeed(liveCases));
+const memoAllTx = memoByVersion(() => allTransactions(liveCases));
+const memoAlerts = memoByVersion(() => {
+  const set = new Set(acks);
+  return deriveAlerts(liveCases).map((a) => ({ ...a, ack: set.has(a.id) }));
+});
+
 export function useLiveCases(): BuiltLiveCase[] {
   return useSsr() ? EMPTY : liveCases;
 }
 
 export function useCases(): Investigation[] {
-  return useLiveCases().map((c) => c.investigation);
+  return useLiveCases() === EMPTY ? EMPTY : memoInvestigations();
 }
 
 export function useActiveCaseId(): string | null {
@@ -438,7 +502,7 @@ export function useCaseTransactions(id: string | null | undefined): Transaction[
 }
 
 export function useAllTransactions(): Transaction[] {
-  return allTransactions(useLiveCases());
+  return useLiveCases() === EMPTY ? EMPTY : memoAllTx();
 }
 
 export function useWallet(address: string): Wallet | undefined {
@@ -468,32 +532,45 @@ export function useSync() {
 }
 
 export function useEntities() {
-  return deriveEntities(useLiveCases());
+  const cases = useLiveCases();
+  return cases === EMPTY ? EMPTY_ENTITIES : memoEntities();
 }
 
 export function useAttributions() {
-  return deriveAttributions(useLiveCases());
+  const cases = useLiveCases();
+  return cases === EMPTY ? EMPTY_ATTRIBUTIONS : memoAttributions();
 }
 
 export function useAlerts(): Alert[] {
   const cases = useLiveCases();
-  const ssr = useSsr();
-  const set = new Set(ssr ? [] : acks);
-  return deriveAlerts(cases).map((a) => ({ ...a, ack: set.has(a.id) }));
+  if (cases === EMPTY) return EMPTY;
+  return memoAlerts();
+}
+
+/** Cheap subscription for the sidebar badge — avoids deriving the full alert list. */
+export function useOpenAlertCount(): number {
+  return useAlerts().filter((a) => !a.ack).length;
 }
 
 export function useFeed() {
-  return deriveFeed(useLiveCases());
+  const cases = useLiveCases();
+  return cases === EMPTY ? EMPTY_FEED : memoFeed();
 }
 
 export function useRequests(): VaspRequest[] {
   return useSsr() ? EMPTY : requests;
 }
 
+const memoStats = memoByVersion(() =>
+  deriveStats(
+    liveCases,
+    requests.filter((r) => r.status === "SENT" || r.status === "DRAFT").length,
+  ),
+);
+
 export function useStats() {
-  const cases = useLiveCases();
-  const reqs = useRequests();
-  return deriveStats(cases, reqs.filter((r) => r.status === "SENT" || r.status === "DRAFT").length);
+  useVersion();
+  return useSsr() ? EMPTY_STATS : memoStats();
 }
 
 /* ---------------- tracking hooks ---------------- */

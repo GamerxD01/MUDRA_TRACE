@@ -9,7 +9,7 @@ import { Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/intel/EmptyState";
 import { usd, utc } from "@/lib/intel/format";
-import { FlowGraph } from "@/components/intel/FlowGraph";
+import { LazyFlowGraph } from "@/components/intel/LazyFlowGraph";
 import { generateReportPdf } from "@/lib/intel/report-pdf";
 
 export const Route = createFileRoute("/reports")({
@@ -163,7 +163,7 @@ function Reports() {
                 reconstructed from the normalized ledger.
               </p>
               <div className="mt-3 overflow-hidden rounded-sm border border-border">
-                <FlowGraph graph={c.graph} vaspName={c.vasp} height={340} />
+                <LazyFlowGraph graph={c.graph} vaspName={c.vasp} height={340} />
               </div>
             </Section>
 

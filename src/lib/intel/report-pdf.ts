@@ -1,4 +1,4 @@
-import { jsPDF } from "jspdf";
+import type { jsPDF } from "jspdf";
 import type { Investigation, Transaction } from "@/lib/intel/types";
 import { usd, utc } from "@/lib/intel/format";
 
@@ -150,7 +150,9 @@ export async function generateReportPdf(
   c: Investigation,
   txs: Transaction[],
 ): Promise<string> {
-  const doc = new jsPDF({ unit: "pt", format: "a4", compress: true });
+  // Loaded on demand so the PDF engine never ships with the Reports page.
+  const { jsPDF: JsPdf } = await import("jspdf");
+  const doc = new JsPdf({ unit: "pt", format: "a4", compress: true });
   const ctx: Ctx = {
     doc,
     y: M,

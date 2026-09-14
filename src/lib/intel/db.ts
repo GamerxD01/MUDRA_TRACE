@@ -73,7 +73,9 @@ export async function saveCase(built: BuiltLiveCase): Promise<void> {
     vasp: t.vasp,
   }));
   for (let i = 0; i < rows.length; i += 500) {
-    const { error: txError } = await supabase.from("case_transactions").insert(rows.slice(i, i + 500));
+    const { error: txError } = await supabase
+      .from("case_transactions")
+      .insert(rows.slice(i, i + 500));
     if (txError) throw new Error(txError.message);
   }
 }
@@ -104,7 +106,11 @@ function rowToTransaction(r: Record<string, unknown>, caseId: string): Transacti
  * Loads the most recent cases plus a bounded, highest-value sample of each
  * case ledger. Full ledgers are queried on demand via `queryTransactions`.
  */
-export async function loadCases(limit = 25): Promise<BuiltLiveCase[]> {
+/**
+ * Case records only, without ledgers — returns fast so the case list can paint
+ * before transfers arrive.
+ */
+export async function loadCaseShells(limit = 25): Promise<BuiltLiveCase[]> {
   const { data, error } = await supabase
     .from("cases")
     .select("id, payload, updated")
@@ -112,26 +118,35 @@ export async function loadCases(limit = 25): Promise<BuiltLiveCase[]> {
     .limit(limit);
   if (error) throw new Error(error.message);
 
-  const rows = (data ?? []) as CaseRow[];
-  if (!rows.length) return [];
+  return ((data ?? []) as CaseRow[]).map((row) => ({
+    ...normaliseCasePayload(row.payload as CasePayload),
+    transactions: [],
+  }));
+}
 
-  const samples = await Promise.all(
-    rows.map(async (row) => {
-      const { data: txData, error: txError } = await supabase
+/** Bounded, highest-value ledger sample per case, keyed by case id. */
+export async function loadCaseSamples(ids: string[]): Promise<Record<string, Transaction[]>> {
+  const out: Record<string, Transaction[]> = {};
+  await Promise.all(
+    ids.map(async (id) => {
+      const { data, error } = await supabase
         .from("case_transactions")
         .select("*")
-        .eq("case_id", row.id)
+        .eq("case_id", id)
         .order("usd", { ascending: false })
         .limit(ANALYSIS_SAMPLE);
-      if (txError) throw new Error(txError.message);
-      return ((txData ?? []) as Record<string, unknown>[]).map((r) => rowToTransaction(r, row.id));
+      if (error) throw new Error(error.message);
+      out[id] = ((data ?? []) as Record<string, unknown>[]).map((r) => rowToTransaction(r, id));
     }),
   );
+  return out;
+}
 
-  return rows.map((row, i) => {
-    const payload = normaliseCasePayload(row.payload as CasePayload);
-    return { ...payload, transactions: samples[i] ?? [] };
-  });
+export async function loadCases(limit = 25): Promise<BuiltLiveCase[]> {
+  const shells = await loadCaseShells(limit);
+  if (!shells.length) return [];
+  const samples = await loadCaseSamples(shells.map((c) => c.investigation.id));
+  return shells.map((c) => ({ ...c, transactions: samples[c.investigation.id] ?? [] }));
 }
 
 /**
@@ -168,7 +183,6 @@ export function normaliseCasePayload(payload: CasePayload): CasePayload {
   };
   return { ...payload, investigation };
 }
-
 
 export interface TxQuery {
   caseId: string;
@@ -293,7 +307,11 @@ export async function deleteCase(id: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
-export async function updateCaseStatus(id: string, status: Investigation["status"], payload: unknown) {
+export async function updateCaseStatus(
+  id: string,
+  status: Investigation["status"],
+  payload: unknown,
+) {
   const { error } = await supabase
     .from("cases")
     .update({
@@ -377,9 +395,10 @@ export async function loadAcks(): Promise<string[]> {
 
 export async function saveAcks(ids: string[]) {
   if (!ids.length) return;
-  const { error } = await supabase
-    .from("alert_acks")
-    .upsert(ids.map((alert_id) => ({ alert_id })), { onConflict: "alert_id" });
+  const { error } = await supabase.from("alert_acks").upsert(
+    ids.map((alert_id) => ({ alert_id })),
+    { onConflict: "alert_id" },
+  );
   if (error) throw new Error(error.message);
 }
 
