@@ -533,13 +533,13 @@ function CaseWorkspace() {
           {c.attributions.length === 0 ? (
             <Panel>
               <p className="text-sm text-muted-foreground">
-                No VASP candidate exceeded the attribution threshold for this case.
+                No servable VASP endpoint was reached in the traced path.
               </p>
             </Panel>
           ) : (
             c.attributions.map((a, i) => (
-              <Panel key={a.entityId} bodyClassName="p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              <details key={a.entityId} open={i === 0} className="group rounded-sm border border-border bg-surface/60">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-4">
                   <div className="flex items-center gap-3">
                     <span className="mono text-lg text-muted-foreground">#{i + 1}</span>
                     <span className="text-lg font-semibold text-vasp">{a.entityName}</span>
@@ -549,14 +549,70 @@ function CaseWorkspace() {
                     </Tag>
                   </div>
                   <div className="mono text-2xl">{a.confidence}%</div>
+                </summary>
+                <div className="border-t border-border px-4 pb-4">
+                  <div className="mt-2">
+                    <Meter value={a.confidence} />
+                  </div>
+                  <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{a.narrative}</p>
+                  {a.evidence.length ? (
+                    <div className="mt-3 space-y-1.5">
+                      <div className="label-xs">Evidence basis</div>
+                      {a.evidence.map((e) => (
+                        <div
+                          key={e.label}
+                          className="flex items-start gap-3 rounded-sm border border-border bg-surface/40 p-2 text-xs"
+                        >
+                          <span className={e.matched ? "text-low" : "text-muted-foreground"}>
+                            {e.matched ? "✓" : "✕"}
+                          </span>
+                          <div className="flex-1">
+                            <div className="flex flex-wrap justify-between gap-2">
+                              <span className="font-semibold">{e.label}</span>
+                              <span className="mono text-[0.625rem] text-foreground/70">
+                                {e.weight}% · {e.source ?? "Provisional"}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[0.6875rem] text-muted-foreground">{e.detail}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
-                <div className="mt-2">
-                  <Meter value={a.confidence} />
-                </div>
-                <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{a.narrative}</p>
-              </Panel>
+              </details>
             ))
           )}
+
+          {c.vaspCandidates?.length ? (
+            <Panel title="All VASP candidates" bodyClassName="p-0">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left">
+                    {["Rank", "Entity", "Hops", "Direction", "Role", "Share", "Confidence"].map((h) => (
+                      <th key={h} className="label-xs px-4 py-2">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.vaspCandidates.map((cand, i) => (
+                    <tr key={`${cand.entityName}-${i}`} className="border-b border-border/50 last:border-0">
+                      <td className="px-4 py-2 text-xs">#{i + 1}</td>
+                      <td className="px-4 py-2 text-xs font-semibold text-vasp">{cand.entityName}</td>
+                      <td className="px-4 py-2 text-xs">{cand.hops}</td>
+                      <td className="px-4 py-2 text-xs">{cand.direction ?? "—"}</td>
+                      <td className="px-4 py-2 text-xs">{cand.role ?? "—"}</td>
+                      <td className="px-4 py-2 text-xs">{cand.share}%</td>
+                      <td className="px-4 py-2 text-xs">{cand.confidence}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Panel>
+          ) : null}
+
           <Link
             to="/attribution"
             className="inline-block text-[0.6875rem] tracking-wider text-primary hover:underline"
