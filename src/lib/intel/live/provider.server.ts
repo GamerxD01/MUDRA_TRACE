@@ -463,10 +463,31 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
       .map((i) => i.prevout?.scriptpubkey_address)
       .filter((a): a is string => typeof a === "string" && a.length > 0);
     if (inputs.length < 2) continue;
-    const canonical = inputs[0]!;
-    const id = `btc-cluster:${canonical.toLowerCase()}`;
+    // Merge clusters whenever two inputs already belong to different clusters.
+    let rootId = `btc-cluster:${inputs[0]!.toLowerCase()}`;
     for (const a of inputs) {
-      clusters.set(a.toLowerCase(), id);
+      const existing = clusters.get(a.toLowerCase());
+      if (existing) {
+        rootId = rootId < existing ? rootId : existing; // deterministic merge by lexicographic min
+      }
+    }
+    for (const a of inputs) {
+      clusters.set(a.toLowerCase(), rootId);
+    }
+  }
+  // Second pass: ensure transitivity (if A and B share a cluster and B and C share
+  // a cluster, all three should share the same id). Simple union-find collapse.
+  const groupToMembers = new Map<string, string[]>();
+  for (const [addr, cid] of clusters.entries()) {
+    const arr = groupToMembers.get(cid) ?? [];
+    arr.push(addr);
+    groupToMembers.set(cid, arr);
+  }
+  for (const members of groupToMembers.values()) {
+    const root = members[0]!;
+    const rootId = `btc-cluster:${root}`;
+    for (const addr of members) {
+      clusters.set(addr, rootId);
     }
   }
 
