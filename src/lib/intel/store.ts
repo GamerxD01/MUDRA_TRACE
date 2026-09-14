@@ -470,7 +470,7 @@ export function useCaseTransactions(id: string | null | undefined): Transaction[
 }
 
 export function useAllTransactions(): Transaction[] {
-  return allTransactions(useLiveCases());
+  return useLiveCases() === EMPTY ? EMPTY : memoAllTx();
 }
 
 export function useWallet(address: string): Wallet | undefined {
