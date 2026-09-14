@@ -43,8 +43,9 @@ function lrFromSource(w: WeightSource): number {
     // Provisional signal: deliberately weak, clearly labelled.
     return 1.2;
   }
-  const p = laplace(w.precision, w.n ?? 100);
-  const r = laplace(w.recall, w.n ?? 100);
+  const n = w.kind === "measured" ? w.n : 1000;
+  const p = laplace(w.precision, n);
+  const r = laplace(w.recall, n);
   // LR = sensitivity / (1 - specificity), approximated here by p / (1 - p)
   // because published papers report precision. Recall is recorded for calibration
   // and shown in the evidence panel.
