@@ -862,7 +862,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       existing.share = Math.min(100, existing.share + c.share);
       existing.hops = Math.min(existing.hops, c.hops);
       existing.evidenceQuality = Math.max(existing.evidenceQuality, c.evidenceQuality);
-      existing.servable = existing.servable || c.servable;
+      existing.servable = Boolean(existing.servable || c.servable);
       if (c.claim === "attributed_deposit") existing.claim = "attributed_deposit";
       if (c.direction === "outbound") existing.direction = "outbound";
     }
