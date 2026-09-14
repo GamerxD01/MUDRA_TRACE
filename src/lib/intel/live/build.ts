@@ -1121,6 +1121,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     hops: vaspHops,
     knownRole: vaspKnown?.role,
     knownType: vaspKnown?.type,
+    depthExhausted: trace.capped,
   });
 
   const noEndpointReason = trace.capped
