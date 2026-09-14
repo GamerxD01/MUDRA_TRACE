@@ -15,6 +15,7 @@ import type {
 } from "../types";
 import {
   lookupKnown,
+  lookupKnownWithCluster,
   threatOf,
   THREAT_LABEL,
   type KnownAddress,
