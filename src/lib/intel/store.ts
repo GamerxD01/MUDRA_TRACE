@@ -301,7 +301,16 @@ export async function sweepTracked(manual = false) {
           });
           rebuilt.investigation.status = meta.status;
           rebuilt.investigation.opened = meta.opened;
-          await addLiveCase(rebuilt);
+          // Update in place and write only the case record — re-saving the
+          // whole ledger on every detection is what made tracking feel heavy.
+          liveCases = liveCases.map((c) =>
+            c.investigation.id === meta.id ? rebuilt : c,
+          );
+          emit();
+          const { transactions: _tx, ...payload } = rebuilt;
+          void updateCaseStatus(meta.id, rebuilt.investigation.status, payload).catch(
+            () => undefined,
+          );
         }
         toast.warning(
           `${fresh.length} new movement${fresh.length > 1 ? "s" : ""} on ${t.address.slice(0, 10)}…`,
