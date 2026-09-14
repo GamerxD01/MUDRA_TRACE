@@ -159,7 +159,10 @@ export function normaliseCasePayload(payload: CasePayload): CasePayload {
   const investigation: Investigation = {
     ...inv,
     notes: inv.notes ?? [],
-    typologies: inv.typologies ?? [],
+    typologies: (inv.typologies ?? []).map((t) => ({
+      ...t,
+      evidenceBasis: t.evidenceBasis ?? [],
+    })),
     timeline: inv.timeline ?? [],
     crossChain: inv.crossChain ?? [],
     graph: { ...graph, nodes: graph.nodes ?? [], edges: graph.edges ?? [] },
