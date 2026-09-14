@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { addLiveCase } from "@/lib/intel/store";
 import { lookupWallet } from "@/lib/intel/live/chain.functions";
 import { buildLiveCase } from "@/lib/intel/live/build";
+import { getMaxAddresses, getMaxHops } from "@/lib/intel/drafting-floor";
 import {
   LIVE_CHAINS,
   detectChain,
