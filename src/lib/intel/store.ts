@@ -176,7 +176,15 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 function startTracker() {
   if (pollTimer || typeof window === "undefined") return;
-  pollTimer = setInterval(() => void sweepTracked(), POLL_MS);
+  // Skip checks while the tab is in the background — they only cost time and
+  // provider quota when nobody is looking. A sweep runs again on focus.
+  pollTimer = setInterval(() => {
+    if (document.visibilityState !== "visible") return;
+    void sweepTracked();
+  }, POLL_MS);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void sweepTracked();
+  });
 }
 
 function caseMeta(id: string) {
