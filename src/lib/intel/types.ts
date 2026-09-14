@@ -178,8 +178,8 @@ export interface GraphEdge {
   asset: string;
   usd: number;
   txCount: number;
-  /** ISO timestamp or Unix seconds, depending on downstream usage. */
-  timestamp: string | number;
+  /** ISO-8601 timestamp. */
+  timestamp: string;
   risk: number;
 }
 
