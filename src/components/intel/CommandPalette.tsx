@@ -9,6 +9,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { shortAddr } from "@/lib/intel/data";
+import { AddressCell } from "@/components/intel/AddressCell";
 import {
   setActiveCase,
   useAllTransactions,
@@ -84,7 +85,13 @@ export function CommandPalette() {
                   })
                 }
               >
-                <span className="mono text-xs">{shortAddr(c.wallet.address, 10, 6)}</span>
+                <AddressCell
+                  value={c.wallet.address}
+                  chain={c.wallet.chain}
+                  head={10}
+                  tail={6}
+                  className="text-xs"
+                />
                 <span className="text-muted-foreground">
                   {c.wallet.chain} · {c.wallet.label}
                 </span>

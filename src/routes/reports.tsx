@@ -262,7 +262,7 @@ function Reports() {
             <Section title="12. Recommended action">
               <p className="text-muted-foreground">
                 {top && c.verdictType === "VASP_DEPOSIT"
-                  ? `Prepare a lawful disclosure request to ${top.entityName} for KYC records, deposit history and linked account information for deposit address ${shortAddr(top.depositAddress, 12, 8)}. Where the balance remains on-platform, prepare a parallel preservation request. Neither step has been executed automatically.`
+                  ? `Prepare a lawful disclosure request to ${top.entityName} for KYC records, deposit history and linked account information for deposit address ${top.depositAddress}. Where the balance remains on-platform, prepare a parallel preservation request. Neither step has been executed automatically.`
                   : "Continue passive monitoring; re-run attribution after the next intelligence refresh."}
               </p>
             </Section>

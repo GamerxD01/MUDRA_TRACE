@@ -12,6 +12,7 @@ import type { Investigation } from "@/lib/intel/types";
 import { isLiveChain } from "@/lib/intel/live/types";
 import { CopyableAddress, Mono, Panel } from "@/components/intel/primitives";
 import { shortAddr } from "@/lib/intel/data";
+import { AddressCell } from "@/components/intel/AddressCell";
 import { usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 
@@ -45,8 +46,8 @@ export function WalletTracking({ c }: { c: Investigation }) {
   const candidates = [
     { address: c.primaryWallet, label: "Primary suspect wallet" },
     ...c.graph.nodes
-      .filter((n) => /^(0x|T|bc1|[13])/.test(n.sub ?? "") && n.sub !== c.primaryWallet)
-      .map((n) => ({ address: n.sub as string, label: n.label })),
+      .filter((n) => /^(0x|T|bc1|[13])/.test(n.address ?? n.sub ?? "") && (n.address ?? n.sub) !== c.primaryWallet)
+      .map((n) => ({ address: (n.address ?? n.sub) as string, label: n.label })),
   ].filter((v, i, arr) => arr.findIndex((x) => x.address === v.address) === i);
 
   return (
@@ -81,7 +82,7 @@ export function WalletTracking({ c }: { c: Investigation }) {
               return (
                 <tr key={w.address} className="border-b border-border/50 last:border-0">
                   <td className="px-4 py-2.5">
-                    <CopyableAddress value={w.address} head={12} tail={8} className="text-muted-foreground" />
+                    <AddressCell value={w.address} chain={c.chain} head={12} tail={8} className="text-muted-foreground" />
                   </td>
                   <td className="max-w-[220px] truncate px-4 py-2.5 text-xs">{w.label}</td>
                   <td className="px-4 py-2.5">
@@ -145,8 +146,9 @@ export function WalletTracking({ c }: { c: Investigation }) {
                   </div>
                   <div className="mono truncate text-[0.6875rem] text-muted-foreground">
                     {a.direction === "IN" ? "from" : "to"}{" "}
-                    <CopyableAddress
+                    <AddressCell
                       value={a.counterparty}
+                      chain={c.chain}
                       head={10}
                       tail={6}
                       className="text-[0.6875rem] text-muted-foreground"

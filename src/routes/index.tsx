@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowUpRight, Radio } from "lucide-react";
 import { shortAddr } from "@/lib/intel/data";
+import { AddressCell } from "@/components/intel/AddressCell";
 import { setActiveCase, useActiveCase, useAlerts, useCases, useFeed, useStats } from "@/lib/intel/store";
 import { chainHealth } from "@/lib/intel/live/health.functions";
 import { workspaceStats } from "@/lib/intel/db";
@@ -141,7 +142,7 @@ function CommandCenter() {
                       <div className="truncate text-xs text-muted-foreground">{c.type}</div>
                     </td>
                     <td className="px-4 py-2.5">
-                      <CopyableAddress value={c.primaryWallet} head={10} tail={6} className="text-muted-foreground" />
+                      <AddressCell value={c.primaryWallet} chain={c.chain} head={10} tail={6} className="text-muted-foreground" />
                     </td>
                     <td className="px-4 py-2.5 text-xs">{c.chainPath ?? c.chain}</td>
                     <td className="px-4 py-2.5">

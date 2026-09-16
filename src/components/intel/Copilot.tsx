@@ -24,7 +24,7 @@ function answer(q: string, c: Investigation): string {
 
   if (q1.includes("high risk") || q1.includes("why") && q1.includes("risk")) {
     const f = c.riskProfile.factors;
-    return `${c.primaryWallet.slice(0, 10)}… scores ${c.riskProfile.score}/100 (${c.riskProfile.band}). The dominant contributors are ${f
+    return `${c.primaryWallet} scores ${c.riskProfile.score}/100 (${c.riskProfile.band}). The dominant contributors are ${f
       .slice(0, 3)
       .map((x) => `${x.reason} (+${x.points})`)
       .join(", ")}. Laundering risk is the highest category at ${
@@ -33,7 +33,7 @@ function answer(q: string, c: Investigation): string {
   }
   if (q1.includes("vasp") && (q1.includes("likely") || q1.includes("which"))) {
     if (!top) return "No VASP candidate exceeds the attribution threshold for this case. The trail terminates at an unattributed cluster.";
-    return `${top.entityName} at ${top.confidence}% confidence, ${top.hops} hops from the suspect wallet, direct deposit ${top.directDeposit}. Deposit address ${shortAddr(top.depositAddress, 10, 6)}.`;
+    return `${top.entityName} at ${top.confidence}% confidence, ${top.hops} hops from the suspect wallet, direct deposit ${top.directDeposit}. Deposit address ${top.depositAddress}.`;
   }
   if (q1.includes("shortest path") || q1.includes("exchange")) {
     return `Shortest identified path (${c.graph.vaspPath.length - 1} hops): ${path}.`;
