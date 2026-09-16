@@ -125,6 +125,11 @@ export const lookupWallet = createServerFn({ method: "POST" })
         if (visitedCount >= data.maxAddresses && !warnings.some((w) => w.includes("Trace stopped"))) {
           warnings.push(`Trace reached the configured address cap (${data.maxAddresses}).`);
         }
+        if (depthCapped && visitedCount < data.maxAddresses) {
+          warnings.push(
+            `Trace reached its configured depth limit (${data.maxDepth} hops) with unexplored branches remaining.`,
+          );
+        }
       }
 
       if (primary.transfers.length === 0) {
