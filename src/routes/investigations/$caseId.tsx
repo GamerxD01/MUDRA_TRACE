@@ -36,9 +36,6 @@ import { getDraftingFloor } from "@/lib/intel/drafting-floor";
 import { canonicalNearestVasp } from "@/lib/intel/nearest";
 
 /** Mirrors the shortening the trace builder uses for graph node labels. */
-function graphShort(a: string) {
-  return a.length > 16 ? `${a.slice(0, 8)}\u2026${a.slice(-4)}` : a;
-}
 
 export const Route = createFileRoute("/investigations/$caseId")({
   head: ({ params }) => ({
@@ -67,22 +64,6 @@ function CaseWorkspace() {
   const candidates = c?.vaspCandidates ?? [];
   const nearestCandidate = canonicalNearestVasp(candidates);
   const allTxs = useCaseTransactions(caseId);
-
-  // Full addresses seen anywhere in this case, keyed by the shortened form the
-  // graph stores, so every table can show and copy the complete address.
-  const addressBook = new Map<string, string>();
-  const remember = (a?: string) => {
-    if (!a) return;
-    addressBook.set(graphShort(a), a);
-  };
-  remember(c?.primaryWallet);
-  for (const t of allTxs) {
-    remember(t.from);
-    remember(t.to);
-    remember(t.counterparty);
-  }
-  for (const cand of candidates) remember(cand.depositAddress);
-  for (const a of c?.attributions ?? []) remember(a.depositAddress);
 
   // Terminal wallets: addresses that received traced value and sent none onward.
   const destinations = (() => {
