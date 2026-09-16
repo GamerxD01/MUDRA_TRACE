@@ -43,6 +43,7 @@ export const lookupWallet = createServerFn({ method: "POST" })
       const fetched = new Map<string, LiveWalletPayload>();
       fetched.set(root, primary);
       let visitedCount = 1;
+      let depthCapped = false;
 
       if (data.expand && primary.transfers.length > 0) {
         // Iterative bounded frontier expansion. At each level, pick the highest-
