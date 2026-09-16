@@ -756,6 +756,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     id: "n0",
     label: "SUBJECT WALLET",
     sub: short(p.address),
+    address: p.address,
     kind: "suspect",
     chain,
     risk: riskProfile.score,
