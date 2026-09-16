@@ -138,9 +138,10 @@ export function deriveAlerts(cases: BuiltLiveCase[]): Alert[] {
       });
     }
     if (inv.vasp && inv.verdictType === "VASP_DEPOSIT") {
+      const conf = inv.confidence ?? 0;
       out.push({
         id: `${inv.id}-vasp`,
-        severity: "LOW",
+        severity: conf >= 90 ? "CRITICAL" : conf >= 70 ? "HIGH" : conf >= 50 ? "MEDIUM" : "LOW",
         title: "Primary respondent VASP identified",
         detail: `${inv.vasp} reachable from the subject wallet — estimated confidence ${inv.confidence}%.`,
         caseId: inv.id,
@@ -150,7 +151,17 @@ export function deriveAlerts(cases: BuiltLiveCase[]): Alert[] {
     }
 
   }
-  return out.sort((a, b) => +new Date(b.time) - +new Date(a.time));
+  const severityRank: Record<Alert["severity"], number> = {
+    CRITICAL: 0,
+    HIGH: 1,
+    MEDIUM: 2,
+    LOW: 3,
+  };
+  return out.sort(
+    (a, b) =>
+      severityRank[a.severity] - severityRank[b.severity] ||
+      +new Date(b.time) - +new Date(a.time),
+  );
 }
 
 /* ---------------- activity feed ---------------- */
