@@ -81,6 +81,7 @@ export const lookupWallet = createServerFn({ method: "POST" })
           const me = payload.address.toLowerCase();
           const totals = new Map<string, number>();
           for (const t of payload.transfers) {
+            void t;
             if (t.from.toLowerCase() !== me) continue;
             if (!t.to || t.to.toLowerCase() === me) continue;
             const addr = t.to.toLowerCase();
