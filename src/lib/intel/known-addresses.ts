@@ -66,7 +66,7 @@ for (const g of SANCTIONED_GROUPS) {
     kyc: "NONE",
     note: g.info.note,
   };
-  for (const a of g.addresses) RAW[a] = info;
+  for (const a of g.addresses) RAW[a.toLowerCase()] = info;
 }
 
 /* ---------------- layer 3: curated non-EVM entries ---------------- */

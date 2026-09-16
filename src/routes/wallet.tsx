@@ -23,6 +23,7 @@ import { amount, severityBg, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import { verdictLabel, canDraftRequest } from "@/lib/intel/verdict";
 import { getDraftingFloor } from "@/lib/intel/drafting-floor";
+import { canonicalNearestVasp } from "@/lib/intel/nearest";
 
 
 export const Route = createFileRoute("/wallet")({
@@ -55,10 +56,10 @@ function WalletIntel() {
   const outgoing = txs.filter((t) => t.direction === "OUT");
   const top = activeCase?.attributions?.[0];
   const vaspCandidates = activeCase?.vaspCandidates ?? [];
-  const nearestCandidate = vaspCandidates.length
-    ? vaspCandidates.reduce((a, b) => (b.hops < a.hops ? b : a))
-    : null;
-  const hopDistance = wallet?.vaspProximityHops ?? nearestCandidate?.hops ?? null;
+  const nearestCandidate = canonicalNearestVasp(vaspCandidates);
+  // Single canonical hop distance: the traced value stored on the wallet, or the
+  // canonical nearest candidate when no live wallet record is loaded.
+  const hopDistance = wallet ? wallet.vaspProximityHops : (nearestCandidate?.hops ?? null);
   const floor = getDraftingFloor();
   const draftable = activeCase
     ? canDraftRequest(

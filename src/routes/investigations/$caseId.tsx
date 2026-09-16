@@ -32,6 +32,7 @@ import { severityBg, statusTone, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { getDraftingFloor } from "@/lib/intel/drafting-floor";
+import { canonicalNearestVasp } from "@/lib/intel/nearest";
 
 /** Mirrors the shortening the trace builder uses for graph node labels. */
 function graphShort(a: string) {
@@ -63,9 +64,7 @@ function CaseWorkspace() {
   const navigate = useNavigate();
   const floor = getDraftingFloor();
   const candidates = c?.vaspCandidates ?? [];
-  const nearestCandidate = candidates.length
-    ? candidates.reduce((a, b) => (b.hops < a.hops ? b : a))
-    : null;
+  const nearestCandidate = canonicalNearestVasp(candidates);
   const allTxs = useCaseTransactions(caseId);
 
   // Full addresses seen anywhere in this case, keyed by the shortened form the
