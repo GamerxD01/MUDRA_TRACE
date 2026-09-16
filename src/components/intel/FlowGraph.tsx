@@ -422,12 +422,12 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
               <RiskChip score={selected.risk} />
             </div>
             <div className="mt-2 text-sm font-semibold">{selected.label}</div>
-            {selected.address ? (
+            {selectedAddress ? (
               <CopyableAddress
-                value={selected.address}
+                value={selectedAddress}
                 head={12}
                 tail={10}
-                href={addressUrl(selected.chain, selected.address)}
+                href={addressUrl(selected.chain, selectedAddress)}
                 label="Graph address"
                 className="text-muted-foreground"
               />
