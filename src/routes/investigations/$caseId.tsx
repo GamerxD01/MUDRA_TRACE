@@ -32,6 +32,7 @@ import { severityBg, statusTone, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { getDraftingFloor } from "@/lib/intel/drafting-floor";
+import { canonicalNearestVasp } from "@/lib/intel/nearest";
 
 /** Mirrors the shortening the trace builder uses for graph node labels. */
 function graphShort(a: string) {

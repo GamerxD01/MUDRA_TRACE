@@ -23,6 +23,7 @@ import { amount, severityBg, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import { verdictLabel, canDraftRequest } from "@/lib/intel/verdict";
 import { getDraftingFloor } from "@/lib/intel/drafting-floor";
+import { canonicalNearestVasp } from "@/lib/intel/nearest";
 
 
 export const Route = createFileRoute("/wallet")({
