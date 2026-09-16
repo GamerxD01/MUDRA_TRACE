@@ -1202,12 +1202,26 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     hops: vaspHops,
     knownRole: vaspKnown?.role,
     knownType: vaspKnown?.type,
-    depthExhausted: trace.capped,
+    depthExhausted: trace.depthCapped,
   });
 
-  const noEndpointReason = trace.capped
-    ? `Trace reached its configured depth/address limit without locating a servable endpoint.`
-    : "Traced path ends in unattributed wallets or non-custodial services.";
+  const noEndpointReason =
+    trace.depthCapped && trace.addressCapped
+      ? "Trace stopped at both the configured hop limit and the total-address limit; unexplored branches remain. Raise either limit in Settings to look further."
+      : trace.depthCapped
+        ? "Trace reached its configured hop limit with unexplored branches remaining. Raise the trace depth in Settings to look further."
+        : trace.addressCapped
+          ? "Trace reached its configured total-address limit before locating a servable endpoint. Raise the address limit in Settings to look further."
+          : "Traced path ends in unattributed wallets or non-custodial services.";
+
+  const noVaspClause =
+    trace.depthCapped && trace.addressCapped
+      ? ", no exchange reached within the configured hop and address limits"
+      : trace.depthCapped
+        ? ", no exchange reached within the configured trace depth"
+        : trace.addressCapped
+          ? ", no exchange reached within the configured address limit"
+          : ", no exchange reached in the traced path";
 
   const investigation: Investigation = {
     id: o.caseId,
@@ -1225,7 +1239,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     priority: o.priority,
     fir: o.fir,
     amountUsd,
-    summary: `Live ${p.chain} lookup of ${p.address}. ${p.transfers.length} transfers retrieved, ${cps.length} counterparties identified${vaspName ? `, nearest exchange ${vaspName} at ${vaspHops} hop(s)` : trace.capped ? ", no exchange reached within the configured trace depth" : ", no exchange reached in the traced path"}. Balances and transfers are real chain data; risk score, typologies and attribution confidence are estimated by Mudra Trace rules. Verdict: ${verdict.label}.`,
+    summary: `Live ${p.chain} lookup of ${p.address}. ${p.transfers.length} transfers retrieved, ${cps.length} counterparties identified${vaspName ? `, nearest exchange ${vaspName} at ${vaspHops} hop(s)` : noVaspClause}. Balances and transfers are real chain data; risk score, typologies and attribution confidence are estimated by Mudra Trace rules. Verdict: ${verdict.label}.`,
     notes: o.note
       ? [{ id: "n1", author: o.investigator, time: p.fetchedAt, body: o.note }]
       : [],

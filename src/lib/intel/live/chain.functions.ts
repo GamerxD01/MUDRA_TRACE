@@ -43,6 +43,7 @@ export const lookupWallet = createServerFn({ method: "POST" })
       const fetched = new Map<string, LiveWalletPayload>();
       fetched.set(root, primary);
       let visitedCount = 1;
+      let depthCapped = false;
 
       if (data.expand && primary.transfers.length > 0) {
         // Iterative bounded frontier expansion. At each level, pick the highest-
@@ -55,7 +56,6 @@ export const lookupWallet = createServerFn({ method: "POST" })
 
         while (frontier.length && visited.size < data.maxAddresses && visitedCount < data.maxAddresses) {
           const current = frontier.shift()!;
-          if (current.depth >= data.maxDepth) continue;
 
           const payload =
             current.address === root
@@ -92,6 +92,14 @@ export const lookupWallet = createServerFn({ method: "POST" })
             totals.set(addr, (totals.get(addr) ?? 0) + u);
           }
 
+          // At the hop ceiling we stop following this branch. Only record it as
+          // depth-capped when there were genuinely unexplored onward transfers —
+          // a dead-end wallet would have yielded nothing at any depth.
+          if (current.depth >= data.maxDepth) {
+            if (totals.size > 0) depthCapped = true;
+            continue;
+          }
+
           const nextDepth = current.depth + 1;
           const top = [...totals.entries()]
             .sort((a, b) => b[1] - a[1])
@@ -117,6 +125,11 @@ export const lookupWallet = createServerFn({ method: "POST" })
         if (visitedCount >= data.maxAddresses && !warnings.some((w) => w.includes("Trace stopped"))) {
           warnings.push(`Trace reached the configured address cap (${data.maxAddresses}).`);
         }
+        if (depthCapped && visitedCount < data.maxAddresses) {
+          warnings.push(
+            `Trace reached its configured depth limit (${data.maxDepth} hops) with unexplored branches remaining.`,
+          );
+        }
       }
 
       if (primary.transfers.length === 0) {
@@ -126,7 +139,15 @@ export const lookupWallet = createServerFn({ method: "POST" })
         warnings.push("History capped at the most recent transfers by the data provider.");
       }
 
-      return { primary, nodes, warnings, capped: data.expand && visitedCount >= data.maxAddresses };
+      const addressCapped = data.expand && visitedCount >= data.maxAddresses;
+      return {
+        primary,
+        nodes,
+        warnings,
+        addressCapped,
+        depthCapped,
+        capped: addressCapped || depthCapped,
+      };
     } catch (e) {
       return { error: e instanceof Error ? e.message : "Lookup failed" };
     }

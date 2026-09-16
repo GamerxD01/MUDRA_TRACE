@@ -166,6 +166,11 @@ export interface LiveTrace {
   warnings: string[];
   /** True when the trace stopped because it hit the configured hop or address cap. */
   capped: boolean;
+  /** True when at least one branch was dropped at the configured hop limit while
+   *  it still had unexplored onward transfers. */
+  depthCapped: boolean;
+  /** True when the trace stopped because the total-address cap was reached. */
+  addressCapped: boolean;
 }
 
 export interface LiveLookupError {
