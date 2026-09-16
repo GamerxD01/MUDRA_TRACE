@@ -12,15 +12,10 @@ import {
 import type { CaseGraph, GraphEdge, GraphNode } from "@/lib/intel/types";
 import { cn } from "@/lib/utils";
 import { amount, usd, utc } from "@/lib/intel/format";
-import { CopyableAddress, Mono, RiskChip, Tag } from "./primitives";
+import { Mono, RiskChip, Tag } from "./primitives";
+import { AddressCell } from "./AddressCell";
 import { addressUrl } from "@/lib/intel/explorer";
 import { Button } from "@/components/ui/button";
-import { useAllTransactions } from "@/lib/intel/store";
-
-/** Matches the shortened form stored on legacy graph nodes: 8 chars … last 4. */
-function shortKey(a: string) {
-  return a.length > 16 ? `${a.slice(0, 8)}…${a.slice(-4)}`.toLowerCase() : a.toLowerCase();
-}
 
 const KIND_STYLE: Record<
   GraphNode["kind"],
@@ -67,25 +62,6 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
     () => ["ALL", ...Array.from(new Set(graph.edges.map((e) => e.asset)))],
     [graph],
   );
-
-  // Legacy cases stored only the shortened address on graph nodes. Recover the
-  // full address by matching that short form against the ledger we already hold.
-  const allTx = useAllTransactions();
-  const shortToFull = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const t of allTx) {
-      for (const a of [t.from, t.to]) {
-        if (!a) continue;
-        const k = shortKey(a);
-        if (!m.has(k)) m.set(k, a);
-      }
-    }
-    return m;
-  }, [allTx]);
-
-  const selectedAddress = selected
-    ? selected.address ?? shortToFull.get((selected.sub ?? "").toLowerCase()) ?? null
-    : null;
 
   const visibleEdges = useMemo(
     () =>
@@ -422,18 +398,13 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
               <RiskChip score={selected.risk} />
             </div>
             <div className="mt-2 text-sm font-semibold">{selected.label}</div>
-            {selectedAddress ? (
-              <CopyableAddress
-                value={selectedAddress}
-                head={12}
-                tail={10}
-                href={addressUrl(selected.chain, selectedAddress)}
-                label="Graph address"
-                className="text-muted-foreground"
-              />
-            ) : (
-              <Mono className="text-muted-foreground">{selected.sub || "—"}</Mono>
-            )}
+            <AddressCell
+              value={selected.address ?? selected.sub}
+              chain={selected.chain}
+              head={12}
+              tail={10}
+              className="text-muted-foreground"
+            />
             <div className="mt-3 space-y-1 text-xs text-muted-foreground">
               <div className="flex justify-between">
                 <span>Network</span>
