@@ -92,6 +92,14 @@ export const lookupWallet = createServerFn({ method: "POST" })
             totals.set(addr, (totals.get(addr) ?? 0) + u);
           }
 
+          // At the hop ceiling we stop following this branch. Only record it as
+          // depth-capped when there were genuinely unexplored onward transfers —
+          // a dead-end wallet would have yielded nothing at any depth.
+          if (current.depth >= data.maxDepth) {
+            if (totals.size > 0) depthCapped = true;
+            continue;
+          }
+
           const nextDepth = current.depth + 1;
           const top = [...totals.entries()]
             .sort((a, b) => b[1] - a[1])
