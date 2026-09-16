@@ -1022,14 +1022,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   // Canonical "nearest VASP": a servable custodial route wins over context-only
   // contacts; then fewest hops; then the higher scored confidence. Every screen
   // reads this same definition.
-  const nearest =
-    rankedCandidates.length
-      ? rankedCandidates.reduce((a, b) => {
-          if (a.servable !== b.servable) return a.servable ? a : b;
-          if (a.hops !== b.hops) return a.hops < b.hops ? a : b;
-          return b.confidence > a.confidence ? b : a;
-        })
-      : null;
+  const nearest = canonicalNearestVasp(rankedCandidates);
 
   // Keep the attribution's hop count consistent with the canonical candidate list.
   if (vaspAddress) {

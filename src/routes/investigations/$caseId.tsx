@@ -63,9 +63,7 @@ function CaseWorkspace() {
   const navigate = useNavigate();
   const floor = getDraftingFloor();
   const candidates = c?.vaspCandidates ?? [];
-  const nearestCandidate = candidates.length
-    ? candidates.reduce((a, b) => (b.hops < a.hops ? b : a))
-    : null;
+  const nearestCandidate = canonicalNearestVasp(candidates);
   const allTxs = useCaseTransactions(caseId);
 
   // Full addresses seen anywhere in this case, keyed by the shortened form the
