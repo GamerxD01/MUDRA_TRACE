@@ -36,7 +36,6 @@ export function useAddressBook(): Map<string, string> {
       for (const a of c.attributions ?? []) index(book, a.depositAddress);
       for (const n of c.graph?.nodes ?? []) {
         index(book, n.address);
-        index(book, n.id);
       }
     }
     for (const t of txs) {
