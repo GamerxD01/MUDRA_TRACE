@@ -150,6 +150,8 @@ export interface GraphNode {
   id: string;
   label: string;
   sub: string;
+  /** Full address for this node (absent on legacy saved cases). */
+  address?: string;
   kind:
     | "suspect"
     | "unknown"
