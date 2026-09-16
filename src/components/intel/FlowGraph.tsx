@@ -68,6 +68,25 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
     [graph],
   );
 
+  // Legacy cases stored only the shortened address on graph nodes. Recover the
+  // full address by matching that short form against the ledger we already hold.
+  const allTx = useAllTransactions();
+  const shortToFull = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const t of allTx) {
+      for (const a of [t.from, t.to]) {
+        if (!a) continue;
+        const k = shortKey(a);
+        if (!m.has(k)) m.set(k, a);
+      }
+    }
+    return m;
+  }, [allTx]);
+
+  const selectedAddress = selected
+    ? selected.address ?? shortToFull.get((selected.sub ?? "").toLowerCase()) ?? null
+    : null;
+
   const visibleEdges = useMemo(
     () =>
       graph.edges.filter(
