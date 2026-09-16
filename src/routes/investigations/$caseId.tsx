@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { shortAddr } from "@/lib/intel/data";
+import { AddressCell } from "@/components/intel/AddressCell";
 import { addressUrl, txUrl } from "@/lib/intel/explorer";
 import {
   addCaseNote,
@@ -189,7 +190,7 @@ function CaseWorkspace() {
         <Panel bodyClassName="p-3">
           <div className="label-xs">Primary wallet</div>
           <div className="mt-1">
-            <CopyableAddress value={c.primaryWallet} head={14} tail={8} className="text-primary" />
+            <AddressCell value={c.primaryWallet} chain={c.chain} head={14} tail={8} className="text-primary" />
           </div>
           <Link
             to="/wallet"
@@ -346,11 +347,11 @@ function CaseWorkspace() {
                       <Mono className="text-[0.6875rem] text-muted-foreground">{usd(d.usd)}</Mono>
                     </div>
                     <div className="mt-1">
-                      <CopyableAddress
+                      <AddressCell
                         value={d.address}
+                        chain={c.chain}
                         head={14}
                         tail={8}
-                        href={addressUrl(c.chain, d.address)}
                         className="text-muted-foreground"
                       />
                     </div>
@@ -406,17 +407,13 @@ function CaseWorkspace() {
                       <Tag tone={n.kind === "vasp" ? "vasp" : "neutral"}>{n.kind}</Tag>
                     </td>
                     <td className="px-4 py-2.5">
-                      {addressBook.get(n.sub) ? (
-                        <CopyableAddress
-                          value={addressBook.get(n.sub)!}
-                          head={12}
-                          tail={8}
-                          href={addressUrl(n.chain, addressBook.get(n.sub)!)}
-                          className="text-muted-foreground"
-                        />
-                      ) : (
-                        <Mono className="text-muted-foreground">{n.sub}</Mono>
-                      )}
+                      <AddressCell
+                        value={n.address ?? n.sub}
+                        chain={n.chain}
+                        head={12}
+                        tail={8}
+                        className="text-muted-foreground"
+                      />
                     </td>
                     <td className="px-4 py-2.5 text-xs">{n.chain}</td>
                     <td className="px-4 py-2.5">
@@ -504,17 +501,13 @@ function CaseWorkspace() {
                     <RiskChip score={n.risk} />
                   </div>
                   <div className="mt-2 text-sm font-semibold">{n.label}</div>
-                  {addressBook.get(n.sub) ? (
-                    <CopyableAddress
-                      value={addressBook.get(n.sub)!}
-                      head={12}
-                      tail={8}
-                      href={addressUrl(n.chain, addressBook.get(n.sub)!)}
-                      className="text-muted-foreground"
-                    />
-                  ) : (
-                    <Mono className="text-muted-foreground">{n.sub}</Mono>
-                  )}
+                  <AddressCell
+                    value={n.address ?? n.sub}
+                    chain={n.chain}
+                    head={12}
+                    tail={8}
+                    className="text-muted-foreground"
+                  />
                   <Link
                     to="/entities"
                     search={{ id: "" }}
