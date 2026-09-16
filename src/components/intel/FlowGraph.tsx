@@ -15,6 +15,12 @@ import { amount, usd, utc } from "@/lib/intel/format";
 import { CopyableAddress, Mono, RiskChip, Tag } from "./primitives";
 import { addressUrl } from "@/lib/intel/explorer";
 import { Button } from "@/components/ui/button";
+import { useAllTransactions } from "@/lib/intel/store";
+
+/** Matches the shortened form stored on legacy graph nodes: 8 chars … last 4. */
+function shortKey(a: string) {
+  return a.length > 16 ? `${a.slice(0, 8)}…${a.slice(-4)}`.toLowerCase() : a.toLowerCase();
+}
 
 const KIND_STYLE: Record<
   GraphNode["kind"],
