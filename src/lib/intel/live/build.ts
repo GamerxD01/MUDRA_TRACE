@@ -23,6 +23,7 @@ import {
 } from "../known-addresses";
 import { usd as fmtUsd } from "../format";
 import { computeVerdict, type VerdictType } from "../verdict";
+import { canonicalNearestVasp } from "../nearest";
 import type { LiveTrace, LiveTransfer, LiveWalletPayload } from "./types";
 import {
   combine,
@@ -602,7 +603,7 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
     .map((c) => ({
       points: c.points,
       reason: c.signal.reason,
-      category: categoryName(c.signal.fatfCategory),
+      category: signalCategories(c.signal)[0] ?? categoryName(c.signal.fatfCategory),
       source: weightSourceLabel(c.signal.weightSource),
       fatfCategory: fatfLabel(c.signal.fatfCategory),
     }));
