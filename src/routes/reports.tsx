@@ -296,7 +296,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Table({ rows }: { rows: [string, ReactNode][] }) {
+function Table({ rows }: { rows: [string, React.ReactNode][] }) {
   return (
     <div className="grid gap-1">
       {rows.map(([k, v]) => (
