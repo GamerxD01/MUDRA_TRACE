@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ArrowUpDown, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
+import { AddressCell } from "@/components/intel/AddressCell";
 import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
 import { caseStats, fetchAllTransactions, queryTransactions, type CaseStats } from "@/lib/intel/db";
 import { EmptyState } from "@/components/intel/EmptyState";
@@ -279,8 +280,9 @@ function Explorer() {
                   </td>
                   <td className="px-4 py-2 text-xs">
                     <div>{t.counterpartyLabel}</div>
-                    <CopyableAddress
+                    <AddressCell
                       value={t.counterparty}
+                      chain={t.chain}
                       head={8}
                       tail={6}
                       className="text-[0.625rem] text-muted-foreground"

@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { shortAddr } from "@/lib/intel/data";
+import { AddressCell } from "@/components/intel/AddressCell";
 import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
 import { CopyableAddress, Meter, Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
@@ -97,7 +98,7 @@ function AttributionPage() {
               </div>
               <div className="mono mt-2 text-xs text-muted-foreground">
                 Deposit address{" "}
-                <CopyableAddress value={a.depositAddress} head={14} tail={8} /> · matched evidence
+                <AddressCell value={a.depositAddress} head={14} tail={8} /> · matched evidence
                 weight{" "}
                 {matchedWeight}%
               </div>

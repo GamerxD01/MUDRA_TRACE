@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
+import { AddressCell } from "@/components/intel/AddressCell";
 import { clearWorkspace, removeLiveCase, setActiveCase, useCases } from "@/lib/intel/store";
 import { CopyableAddress, Mono, PageHeader, Panel, RiskChip } from "@/components/intel/primitives";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
@@ -143,7 +144,7 @@ function Investigations() {
                   </td>
                   <td className="max-w-[220px] truncate px-4 py-3 text-xs">{c.name}</td>
                   <td className="px-4 py-3">
-                    <CopyableAddress value={c.primaryWallet} head={10} tail={6} className="text-muted-foreground" />
+                    <AddressCell value={c.primaryWallet} chain={c.chain} head={10} tail={6} className="text-muted-foreground" />
                   </td>
                   <td className="px-4 py-3 text-xs">{c.chainPath ?? c.chain}</td>
                   <td className="px-4 py-3">

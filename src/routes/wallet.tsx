@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Copy, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
+import { AddressCell } from "@/components/intel/AddressCell";
 import type { Transaction } from "@/lib/intel/types";
 import { useActiveCase, useCaseTransactions, useLiveMeta, useWallet } from "@/lib/intel/store";
 import { addressUrl, txUrl } from "@/lib/intel/explorer";
@@ -112,16 +113,9 @@ function WalletIntel() {
         title={wallet.label}
         description="Balances and transfers are read live from the public block explorer. Risk score, typologies and attribution confidence are Mudra Trace computations over that data."
         actions={
-          <button
-            onClick={() => {
-              navigator.clipboard?.writeText(wallet.address);
-              toast.success("Address copied");
-            }}
-            className="flex h-8 items-center gap-2 rounded-sm border border-border bg-surface px-2.5 text-xs"
-          >
-            <Mono>{shortAddr(wallet.address, 12, 8)}</Mono>
-            <Copy className="size-3.5 text-muted-foreground" />
-          </button>
+          <div className="flex h-8 items-center gap-2 rounded-sm border border-border bg-surface px-2.5 text-xs">
+            <AddressCell value={wallet.address} chain={wallet.chain} head={12} tail={8} />
+          </div>
         }
       />
 
@@ -215,7 +209,7 @@ function WalletIntel() {
           <Panel title="Wallet facts" className="lg:col-span-1">
             <KeyValue
               k="Address"
-              v={<CopyableAddress value={wallet.address} head={12} tail={8} href={addressUrl(wallet.chain, wallet.address)} />}
+              v={<AddressCell value={wallet.address} chain={wallet.chain} head={12} tail={8} />}
             />
             <KeyValue k="Network" v={wallet.chain} />
             <KeyValue k="First seen" v={<Mono>{utc(wallet.firstSeen)}</Mono>} />
@@ -252,7 +246,13 @@ function WalletIntel() {
                     <span className="mono w-5 text-xs text-muted-foreground">{i}</span>
                     <div className="flex-1 rounded-sm border border-border bg-surface/60 px-2.5 py-1.5">
                       <div className="text-xs font-semibold">{n.label}</div>
-                      <Mono className="text-[0.625rem] text-muted-foreground">{n.sub}</Mono>
+                      <AddressCell
+                        value={n.address ?? n.sub}
+                        chain={n.chain}
+                        head={12}
+                        tail={8}
+                        className="text-[0.625rem] text-muted-foreground"
+                      />
                     </div>
                   </li>
                 );
@@ -461,7 +461,7 @@ function WalletIntel() {
                       </td>
                       <td className="px-4 py-2.5 text-xs font-medium">{c.entityName}</td>
                       <td className="px-4 py-2.5">
-                        <CopyableAddress value={c.depositAddress} head={12} tail={8} className="text-[0.625rem]" />
+                        <AddressCell value={c.depositAddress} chain={wallet.chain} head={12} tail={8} className="text-[0.625rem]" />
                       </td>
                       <td className="px-4 py-2.5">
                         <Mono>{c.hops}</Mono>

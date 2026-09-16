@@ -3,6 +3,7 @@ import { useState } from "react";
 import { FileDown, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
+import { AddressCell } from "@/components/intel/AddressCell";
 import { setActiveCase, useActiveCase, useCaseTransactions, useCases } from "@/lib/intel/store";
 import { fetchAllTransactions } from "@/lib/intel/db";
 import { Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
@@ -134,7 +135,7 @@ function Reports() {
             <Section title="2. Suspect wallet information">
               <Table
                 rows={[
-                  ["Primary wallet", c.primaryWallet],
+                  ["Primary wallet", <AddressCell value={c.primaryWallet} chain={c.chain} head={20} tail={12} />],
                   ["Blockchain", c.chainPath ?? c.chain],
                   ["Case opened", utc(c.opened)],
                   ["Investigator", c.investigator],
@@ -185,7 +186,7 @@ function Reports() {
                       ["Hop distance", `${top.hops}`],
                       ["Direct deposit", top.directDeposit],
                       ["Claim", (top.claim ?? "interacts_with").replace("_", " ")],
-                      ["Deposit address", top.depositAddress],
+                      ["Deposit address", <AddressCell value={top.depositAddress} chain={c.chain} head={20} tail={12} />],
                     ]}
                   />
                   <p className="mt-2 text-muted-foreground">{top.narrative}</p>
@@ -262,7 +263,7 @@ function Reports() {
             <Section title="12. Recommended action">
               <p className="text-muted-foreground">
                 {top && c.verdictType === "VASP_DEPOSIT"
-                  ? `Prepare a lawful disclosure request to ${top.entityName} for KYC records, deposit history and linked account information for deposit address ${shortAddr(top.depositAddress, 12, 8)}. Where the balance remains on-platform, prepare a parallel preservation request. Neither step has been executed automatically.`
+                  ? `Prepare a lawful disclosure request to ${top.entityName} for KYC records, deposit history and linked account information for deposit address ${top.depositAddress}. Where the balance remains on-platform, prepare a parallel preservation request. Neither step has been executed automatically.`
                   : "Continue passive monitoring; re-run attribution after the next intelligence refresh."}
               </p>
             </Section>
@@ -295,7 +296,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Table({ rows }: { rows: string[][] }) {
+function Table({ rows }: { rows: [string, React.ReactNode][] }) {
   return (
     <div className="grid gap-1">
       {rows.map(([k, v]) => (
