@@ -608,27 +608,65 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
     }));
 
   const score = Math.max(6, Math.min(99, scored.score));
-  const categoryFactors = (name: string) => factors.filter((f) => f.category === name).reduce((s, f) => s + f.points, 0);
 
-  const cat = (name: string, base: number) => ({
+  // Category scores use the same log-odds treatment as the overall score: each
+  // category is scored from the evidence signals assigned to it, starting from
+  // the shared prior. No category carries an unexplained fixed floor, and a
+  // counterparty simply being known (e.g. a KYC'd exchange) is not evidence of
+  // risk on its own — only its own adverse profile is.
+  const cat = (name: string) => ({
     name,
-    score: Math.max(5, Math.min(99, Math.round(base + categoryFactors(name)))),
+    score: combine(signals.filter((s) => signalCategories(s).includes(name))).score,
   });
 
   return {
     score,
     band: band(score),
     categories: [
-      cat("Transaction Risk", 22),
-      cat("Entity Risk", cps.some((c) => c.known) ? 30 : 18),
-      cat("Behavioural Risk", 20),
-      cat("Network Risk", 24),
-      cat("Counterparty Risk", 26),
-      cat("Laundering Risk", 18),
-      cat("Cross-Chain Risk", 12),
+      cat("Transaction Risk"),
+      cat("Entity Risk"),
+      cat("Behavioural Risk"),
+      cat("Network Risk"),
+      cat("Counterparty Risk"),
+      cat("Laundering Risk"),
+      cat("Cross-Chain Risk"),
     ],
     factors: factors.sort((a, b) => b.points - a.points),
   };
+}
+
+/**
+ * Risk categories a signal contributes to. Derived from the signal itself, so
+ * every category score is traceable to named evidence.
+ */
+function signalCategories(s: Signal): string[] {
+  switch (s.id) {
+    case "sanctioned":
+      return ["Entity Risk", "Counterparty Risk"];
+    case "high-risk":
+      return ["Entity Risk", "Counterparty Risk"];
+    case "mixer":
+      return ["Laundering Risk", "Entity Risk"];
+    case "bridge":
+      return ["Cross-Chain Risk", "Laundering Risk"];
+    case "chainhop":
+      return ["Cross-Chain Risk", "Laundering Risk"];
+    case "unattributed":
+      return ["Network Risk", "Counterparty Risk"];
+    case "rapid":
+    case "layering":
+      return ["Behavioural Risk", "Laundering Risk"];
+    case "structuring":
+      return ["Behavioural Risk", "Transaction Risk"];
+    case "velocity":
+      return ["Behavioural Risk"];
+    case "large":
+      return ["Transaction Risk"];
+    case "none":
+      return [];
+    default:
+      return [categoryName(s.fatfCategory)];
+  }
 }
 
 function categoryName(c: string): string {
