@@ -9,6 +9,7 @@ import {
   setActiveCase,
   updateRequestStatus,
   useActiveCase,
+  useAgencyProfile,
   useCaseTransactions,
   useCases,
   useRequests,
@@ -21,6 +22,69 @@ import { utc, usd } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import { canDraftRequest, verdictLabel } from "@/lib/intel/verdict";
 import { getDraftingFloor } from "@/lib/intel/drafting-floor";
+import { isDescriptiveLabel, isNonCustodialName } from "@/lib/intel/custodial";
+import type { Investigation } from "@/lib/intel/types";
+
+/** An exchange the investigator can address a request to. */
+type Target = {
+  key: string;
+  entityName: string;
+  depositAddress: string;
+  hops: number;
+  /** Confidence shown on the packet — capped by distance like the verdict engine. */
+  confidence: number;
+  share: number;
+  recommended: boolean;
+};
+
+/**
+ * Every custodial exchange the traced funds reached, nearest first. The first
+ * one is the recommended respondent (it holds KYC for the account that received
+ * the suspect's funds); later ones are where the money may have moved next, so
+ * alerting them too can stop funds before they are withdrawn.
+ */
+function requestTargets(c: Investigation): Target[] {
+  const top = c.attributions[0];
+  const seen = new Set<string>();
+  const out: Target[] = [];
+  const cands = [...(c.vaspCandidates ?? [])]
+    .filter(
+      (v) =>
+        v.servable &&
+        v.direction !== "inbound" &&
+        !isNonCustodialName(v.entityName) &&
+        !isDescriptiveLabel(v.entityName),
+    )
+    .sort((a, b) => a.hops - b.hops || b.confidence - a.confidence);
+  if (top) {
+    const key = `${top.entityName}|${top.depositAddress}`.toLowerCase();
+    seen.add(key);
+    out.push({
+      key,
+      entityName: top.entityName,
+      depositAddress: top.depositAddress,
+      hops: top.hops,
+      confidence: c.confidence ?? top.confidence,
+      share: cands.find((v) => v.depositAddress.toLowerCase() === top.depositAddress.toLowerCase())?.share ?? 0,
+      recommended: true,
+    });
+  }
+  for (const v of cands) {
+    const key = `${v.entityName}|${v.depositAddress}`.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      key,
+      entityName: v.entityName,
+      depositAddress: v.depositAddress,
+      hops: v.hops,
+      confidence: Math.min(v.confidence, v.hops > 1 ? 75 : 95),
+      share: v.share,
+      recommended: out.length === 0,
+    });
+  }
+  return out;
+}
 
 
 export const Route = createFileRoute("/requests")({
@@ -45,10 +109,13 @@ function Requests() {
   const requests = useRequests();
   const caseTx = useCaseTransactions(c?.id ?? null);
   const submit = useServerFn(submitToSahyog);
+  const profile = useAgencyProfile();
 
-  const top = c?.attributions[0];
   const floor = getDraftingFloor();
-  const draftable =
+  const targets = c ? requestTargets(c) : [];
+  const [targetKey, setTargetKey] = useState<string | null>(null);
+  const top = targets.find((t) => t.key === targetKey) ?? targets[0];
+  const caseDraftable =
     !!c &&
     canDraftRequest(
       {
@@ -60,10 +127,17 @@ function Requests() {
       },
       floor,
     );
+  /** Recommended target follows the case verdict; a downstream exchange the
+   *  investigator picks is eligible when its own (distance-capped) confidence
+   *  clears the drafting floor. */
+  const isDraftable = (t: Target | undefined) =>
+    !!t && (t.recommended ? caseDraftable : t.confidence >= floor);
+  const draftable = isDraftable(top);
   const [kind, setKind] = useState<"DISCLOSURE" | "FREEZE">("DISCLOSURE");
 
   const [reason, setReason] = useState("");
-  const [legal, setLegal] = useState("Sec. 94 BNSS 2023 r/w Sec. 91 IT Act 2000");
+  // IT Act s.91 is not a disclosure power — BNSS s.94 alone is the basis. Editable.
+  const [legal, setLegal] = useState("Sec. 94 BNSS 2023");
   const [requested, setRequested] = useState(
     "KYC records, registered email and mobile, deposit and withdrawal history (90 days), linked bank accounts, device/IP logs at account creation and last login.",
   );
@@ -85,30 +159,57 @@ function Requests() {
     );
   }
 
-  const defaultReason = `Funds traced from the suspect wallet reached a deposit address within the ${top?.entityName ?? "target"} cluster. Account holder details are required to progress the investigation under ${c.fir}.`;
-  const reasonText = reason || defaultReason;
-  const hashes = caseTx.slice(0, 5).map((t) => t.hash);
+  const reasonFor = (t: Target | undefined) =>
+    reason ||
+    (t && !t.recommended
+      ? `Funds traced from the suspect wallet moved onward through the fund path and reached ${t.entityName} (${t.hops} hops from the suspect wallet). Records and any remaining balance associated with the receiving account are required to progress the investigation under ${c.fir}.`
+      : `Funds traced from the suspect wallet reached a deposit address within the ${t?.entityName ?? "target"} cluster. Account holder details are required to progress the investigation under ${c.fir}.`);
+  const reasonText = reasonFor(top);
+  /** The transfers that actually support a request to this exchange: the
+   *  subject's outbound transfers to its deposit address (direct route), or
+   *  to the first wallet on the traced path toward it (multi-hop route).
+   *  Previously the packet listed the case's first 5 transactions whatever
+   *  they were, and every exchange got the same 5 hashes. */
+  const hashesFor = (t: Target | undefined): string[] => {
+    const out = caseTx.filter((x) => x.direction === "OUT");
+    const byUsd = (a: typeof out) => [...a].sort((x, y) => y.usd - x.usd);
+    if (t) {
+      const dep = t.depositAddress.toLowerCase();
+      const direct = out.filter((x) => (x.counterparty ?? x.to ?? "").toLowerCase() === dep);
+      if (direct.length) return byUsd(direct).slice(0, 5).map((x) => x.hash);
+      const pathNodeId = c.graph.vaspPath[1];
+      const pathAddr = c.graph.nodes.find((n) => n.id === pathNodeId)?.address?.toLowerCase();
+      if (pathAddr) {
+        const firstHop = out.filter((x) => (x.counterparty ?? x.to ?? "").toLowerCase() === pathAddr);
+        if (firstHop.length) return byUsd(firstHop).slice(0, 5).map((x) => x.hash);
+      }
+    }
+    return byUsd(out).slice(0, 5).map((x) => x.hash);
+  };
+  const officerName = [profile.rank, profile.officer].filter(Boolean).join(" ") || c.investigator;
 
-  const body = `${kind === "FREEZE" ? "LAWFUL FREEZE REQUEST" : "LAWFUL DISCLOSURE REQUEST"}
+  const bodyFor = (top: Target | undefined) => `${kind === "FREEZE" ? "LAWFUL FREEZE REQUEST" : "LAWFUL DISCLOSURE REQUEST"}
 Case ID: ${c.id}
-Investigating Agency: Cyber Crime Investigation Unit
+Investigating Agency: ${[profile.agency, profile.jurisdiction].filter(Boolean).join(", ") || "Not configured"}
 Wallet Address: ${c.primaryWallet}
 Blockchain: ${c.chainPath ?? c.chain}
 Transaction Hashes:
-${hashes.map((h) => `  - ${h}`).join("\n")}
+${hashesFor(top).map((h) => `  - ${h}`).join("\n")}
 Traced Value: ${usd(c.amountUsd)}
-Primary Respondent VASP: ${top?.entityName ?? "—"} (deposit address ${top?.depositAddress ?? "—"})
+Respondent VASP: ${top?.entityName ?? "—"} (deposit address ${top?.depositAddress ?? "—"})
+Position on Fund Path: ${top ? (top.recommended ? `First exchange reached — ${top.hops} hop${top.hops === 1 ? "" : "s"} from suspect wallet` : `Downstream exchange — ${top.hops} hops from suspect wallet`) : "—"}
 Attribution Confidence: ${top ? `${top.confidence}% (Mudra Trace estimate)` : "—"}
 Verdict: ${verdictLabel(c.verdictType)} — ${c.verdictReason}
-Reason for Request: ${reasonText}
+Reason for Request: ${reasonFor(top)}
 Legal Reference: ${legal}
 Requested Information: ${requested}
 Requested Action: ${kind === "FREEZE" ? "Preserve records and any remaining balance associated with the identified account pending judicial order." : "Disclose the requested subscriber and transaction records within statutory timelines."}
-Officer: ${c.investigator}
+Officer: ${officerName}
 Date: ${utc(new Date().toISOString())}`;
+  const body = bodyFor(top);
 
 
-  const packetFor = (requestId: string) => ({
+  const packetFor = (requestId: string, top: Target | undefined) => ({
     requestId,
     caseId: c.id,
     kind,
@@ -117,31 +218,63 @@ Date: ${utc(new Date().toISOString())}`;
     subjectWallet: c.primaryWallet,
     chain: c.chainPath ?? c.chain,
     amountUsd: c.amountUsd,
-    txHashes: hashes,
+    txHashes: hashesFor(top),
     legalReference: legal,
-    reason: reasonText,
+    reason: reasonFor(top),
     requestedInformation: requested,
-    officer: c.investigator,
+    officer: officerName,
     attributionConfidence: top?.confidence ?? null,
   });
 
-  const saveDraft = () => {
+  const saveDraftFor = (t: Target | undefined, quiet = false) => {
     const req = createRequest({
       caseId: c.id,
-      vasp: top?.entityName ?? "Unattributed",
+      vasp: t?.entityName ?? "Unattributed",
       kind,
       status: "DRAFT",
-      officer: c.investigator,
+      officer: officerName,
     });
-    toast.success(`${req.id} saved as draft`);
+    if (!quiet) toast.success(`${req.id} saved as draft`);
     return req;
+  };
+  const saveDraft = () => saveDraftFor(top);
+
+  /** Raises the same request to every exchange on the fund path at once —
+   *  the first exchange plus downstream ones — so funds can be frozen wherever
+   *  they currently sit. Eligible targets are submitted via SAHYOG; the rest
+   *  are saved as drafts for manual review. */
+  const sendAll = async () => {
+    setSending(true);
+    let sent = 0;
+    let drafted = 0;
+    try {
+      for (const t of targets) {
+        const req = saveDraftFor(t, true);
+        if (!isDraftable(t)) {
+          drafted++;
+          continue;
+        }
+        try {
+          const res = await submit({ data: packetFor(req.id, t) });
+          if (res.delivered) {
+            updateRequestStatus(req.id, "SENT");
+            sent++;
+          } else drafted++;
+        } catch {
+          drafted++;
+        }
+      }
+      toast.success(`${targets.length} exchange request${targets.length === 1 ? "" : "s"} raised · ${sent} sent · ${drafted} saved as draft`);
+    } finally {
+      setSending(false);
+    }
   };
 
   const send = async () => {
     const req = saveDraft();
     setSending(true);
     try {
-      const res = await submit({ data: packetFor(req.id) });
+      const res = await submit({ data: packetFor(req.id, top) });
       if (res.delivered) {
         updateRequestStatus(req.id, "SENT");
         toast.success(res.reference ? `Sent — SAHYOG ref ${res.reference}` : "Sent to SAHYOG");
@@ -190,17 +323,18 @@ Date: ${utc(new Date().toISOString())}`;
       <Panel title="Recommended action">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="label-xs">Primary respondent VASP</div>
+            <div className="label-xs">{top?.recommended === false ? "Selected exchange (downstream)" : "Primary respondent VASP"}</div>
             <div className="text-2xl font-semibold text-vasp">{top?.entityName ?? "Unattributed"}</div>
             <Mono className="text-xs text-muted-foreground">
-              confidence {top ? `${top.confidence}%` : "—"} ·{" "}
-              {top?.evidence.filter((e) => e.matched).length ?? 0} indicators · {top?.hops ?? "—"} hops ·{" "}
-              {verdictLabel(c.verdictType)}
+              confidence {top ? `${top.confidence}%` : "—"} · {top?.hops ?? "—"} hops ·{" "}
+              {top?.recommended === false ? "downstream exchange" : verdictLabel(c.verdictType)}
             </Mono>
             {!draftable ? (
               <div className="mt-2 flex items-center gap-1.5 text-[0.6875rem] text-high">
                 <AlertTriangle className="size-3.5" />
-                {c.verdictType === "NO_SERVABLE_ENDPOINT"
+                {top && !top.recommended
+                  ? `Confidence below drafting floor (${floor}%) — request is export only.`
+                  : c.verdictType === "NO_SERVABLE_ENDPOINT"
                   ? "No serviceable VASP endpoint — request is export only."
                   : c.confidence && c.confidence < floor
                     ? `Confidence below drafting floor (${floor}%) — request is export only.`
@@ -220,12 +354,87 @@ Date: ${utc(new Date().toISOString())}`;
               onClick={() => setKind("FREEZE")}
               className={cn("h-9 gap-2 text-[0.6875rem] tracking-wider", kind === "FREEZE" && "border-primary/50 text-primary")}
             >
-              <Snowflake className="size-3.5" /> PRESERVATION REQUEST
+              <Snowflake className="size-3.5" /> FREEZE / PRESERVATION REQUEST
             </Button>
           </div>
         </div>
       </Panel>
 
+      {targets.length > 0 ? (
+        <Panel
+          title="Choose the exchange to send the request to"
+          action={
+            targets.length > 1 ? (
+              <Button onClick={sendAll} disabled={sending} className="h-8 gap-2 text-[0.6875rem] tracking-wider">
+                <Send className="size-3.5" /> SEND TO ALL {targets.length} EXCHANGES
+              </Button>
+            ) : null
+          }
+          bodyClassName="p-0"
+        >
+          <div className="max-h-[360px] overflow-auto">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur">
+                <tr className="border-b border-border text-left">
+                  {["", "Exchange", "Deposit address", "Hops", "Share", "Confidence", "Position", "SAHYOG"].map((h) => (
+                    <th key={h} className="label-xs px-4 py-2">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {targets.map((t) => {
+                  const selected = t.key === top?.key;
+                  const ok = isDraftable(t);
+                  return (
+                    <tr
+                      key={t.key}
+                      onClick={() => setTargetKey(t.key)}
+                      className={cn(
+                        "cursor-pointer border-b border-border/50 last:border-0 hover:bg-surface/60",
+                        selected && "bg-primary/5",
+                      )}
+                    >
+                      <td className="px-4 py-2.5">
+                        <input type="radio" readOnly checked={selected} className="accent-[var(--primary)]" />
+                      </td>
+                      <td className="px-4 py-2.5 text-xs font-semibold text-vasp">{t.entityName}</td>
+                      <td className="px-4 py-2.5">
+                        <Mono className="text-[0.6875rem] text-muted-foreground">{t.depositAddress}</Mono>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Mono>{t.hops}</Mono>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Mono>{t.share}%</Mono>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Mono>{t.confidence}%</Mono>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        {t.recommended ? (
+                          <Tag tone="success">RECOMMENDED · FIRST EXCHANGE</Tag>
+                        ) : (
+                          <Tag tone="info">DOWNSTREAM</Tag>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-[0.6875rem]">
+                        {ok ? <span className="text-low">Eligible</span> : <span className="text-muted-foreground">Export only</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="border-t border-border px-4 py-2 text-[0.6875rem] text-muted-foreground">
+            The first exchange holds KYC for the account that received the suspect&apos;s funds — the strongest
+            respondent for disclosure. Downstream exchanges are where the money may have moved next; including
+            them in a freeze request can stop funds before withdrawal.
+          </p>
+        </Panel>
+      ) : null}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel title="Request fields" bodyClassName="space-y-3">

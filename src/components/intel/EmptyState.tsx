@@ -1,8 +1,9 @@
-import { ScanSearch } from "lucide-react";
+import { AlertTriangle, RotateCcw, ScanSearch } from "lucide-react";
 import { Panel } from "./primitives";
 import { NewInvestigation } from "./NewInvestigation";
+import { AiChatWidget } from "./AiChatWidget";
 import { Button } from "@/components/ui/button";
-import { useSync } from "@/lib/intel/store";
+import { refreshCases, useSync } from "@/lib/intel/store";
 
 /**
  * Shown wherever a screen has nothing to display because no live trace has been
@@ -41,19 +42,44 @@ export function EmptyState({
     );
   }
 
+  // A failed database read is not "no traces yet" — say so and offer a retry.
+  if (sync.state === "error") {
+    return (
+      <Panel>
+        <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 py-10 text-center">
+          <AlertTriangle className="size-8 text-critical" />
+          <div className="text-sm font-semibold">Could not load your caseload</div>
+          <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
+            {sync.error ?? "The case database could not be reached."}
+          </p>
+          <Button
+            variant="outline"
+            onClick={() => void refreshCases()}
+            className="gap-2 text-[0.6875rem] font-semibold tracking-wider"
+          >
+            <RotateCcw className="size-3.5" /> RETRY
+          </Button>
+        </div>
+      </Panel>
+    );
+  }
+
   return (
     <Panel>
       <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 py-10 text-center">
         <ScanSearch className="size-8 text-muted-foreground" />
         <div className="text-sm font-semibold">{title}</div>
         <p className="max-w-md text-xs leading-relaxed text-muted-foreground">{detail}</p>
-        <NewInvestigation
-          trigger={
-            <Button className="mt-1 gap-2 text-[0.6875rem] font-semibold tracking-wider">
-              <ScanSearch className="size-4" /> TRACE A WALLET
-            </Button>
-          }
-        />
+        <div className="mt-1 flex items-center gap-2">
+          <NewInvestigation
+            trigger={
+              <Button className="gap-2 text-[0.6875rem] font-semibold tracking-wider">
+                <ScanSearch className="size-4" /> TRACE A WALLET
+              </Button>
+            }
+          />
+          <AiChatWidget />
+        </div>
       </div>
     </Panel>
   );

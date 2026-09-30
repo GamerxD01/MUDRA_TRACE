@@ -1,5 +1,24 @@
+import { createHash } from "node:crypto";
+import { solanaStableSymbol } from "../stablecoins";
 import type { LiveChain, LiveTransfer, LiveWalletPayload } from "./types";
 import { lookupKnown } from "../known-addresses";
+import type { KnownAddress } from "../known-addresses-types";
+import {
+  fetchCounterparties,
+  fetchEnrich,
+  fetchRiskLabels,
+  isNonEntityCategory,
+  isSpamOrPoisoningLabel,
+  toKnownAddress,
+  toPublicAmlChain,
+  PUBLICAML_ENRICH_MAX_BATCH,
+  type PublicAmlChain,
+  type PublicAmlCounterparty,
+  type PublicAmlEnrichEntity,
+} from "./publicaml.server";
+
+type PublicAmlScoreBreakdown = PublicAmlEnrichEntity["aml_score_breakdown"];
+import { ensurePublicLabelsReady, lookupPublicLabels, toKnownAddressFromPublicLabel } from "./public-labels.server";
 
 type EvmChain = Exclude<LiveChain, "Tron" | "Bitcoin" | "Solana">;
 
@@ -76,9 +95,12 @@ function friendly(detail?: string): string {
   return detail;
 }
 
-async function spotPrice(asset: string): Promise<number> {
+// Returns whether the price is the hard-coded fallback so the payload can be
+// marked (priceIsFallback) and the case builder can warn that USD values are
+// approximate — previously a stale fallback was silently used as if live.
+async function spotPrice(asset: string): Promise<{ price: number; isFallback: boolean }> {
   const pair = COINBASE_PAIR[asset];
-  const fallback = FALLBACK_PRICE[asset] ?? 0;
+  const fallback = { price: FALLBACK_PRICE[asset] ?? 0, isFallback: true };
   if (!pair) return fallback;
   try {
     const res = await fetch(`https://api.coinbase.com/v2/prices/${pair}/spot`, {
@@ -87,7 +109,7 @@ async function spotPrice(asset: string): Promise<number> {
     if (!res.ok) return fallback;
     const json = (await res.json()) as { data?: { amount?: string } };
     const amount = Number(json.data?.amount);
-    return Number.isFinite(amount) && amount > 0 ? amount : fallback;
+    return Number.isFinite(amount) && amount > 0 ? { price: amount, isFallback: false } : fallback;
   } catch {
     return fallback;
   }
@@ -202,6 +224,7 @@ function mapEvm(rows: unknown[], kind: LiveTransfer["kind"], nativeAsset: string
         to: (r.to ?? r.contractAddress ?? "").toLowerCase(),
         value: decimal(r.value ?? "0", Number.isFinite(decimals) ? decimals : 18),
         asset: kind === "token" ? (r.tokenSymbol ?? "TOKEN") : nativeAsset,
+        ...(kind === "token" && r.contractAddress ? { contract: r.contractAddress.toLowerCase() } : {}),
         block: Number(r.blockNumber ?? 0),
         kind,
       } satisfies LiveTransfer;
@@ -238,7 +261,7 @@ async function fetchEvm(chain: EvmChain, address: string): Promise<LiveWalletPay
   if (!apiKey) throw new ProviderError("ETHERSCAN_API_KEY is not configured");
   const chainId = EVM_CHAIN_ID[chain];
   const asset = NATIVE_ASSET[chain];
-  const [balance, normal, internal, token, price] = await Promise.all([
+  const [balance, normal, internal, token, priceQuote] = await Promise.all([
     etherscanBalance(chainId, apiKey, address),
     etherscanAll(chainId, apiKey, "txlist", address, EVM_MAX),
     etherscanAll(chainId, apiKey, "txlistinternal", address, EVM_MAX).catch(() => []),
@@ -259,11 +282,13 @@ async function fetchEvm(chain: EvmChain, address: string): Promise<LiveWalletPay
     chain,
     asset,
     balance,
-    nativePriceUsd: price,
+    nativePriceUsd: priceQuote.price,
+    ...(priceQuote.isFallback ? { priceIsFallback: true } : {}),
     transfers,
     truncated: normal.length >= EVM_MAX || token.length >= EVM_MAX || internal.length >= EVM_MAX,
     fetchedAt: new Date().toISOString(),
     explorer: `${EXPLORER[chain]}/address/${address}`,
+    source: "direct",
   };
 }
 
@@ -300,12 +325,53 @@ interface TronTrc20Tx {
   from?: string;
   to?: string;
   value?: string;
-  token_info?: { symbol?: string; decimals?: number };
+  token_info?: { symbol?: string; decimals?: number; address?: string };
 }
 
+const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+function base58Encode(buf: Buffer): string {
+  let num = BigInt(buf.length ? `0x${buf.toString("hex")}` : "0x0");
+  let out = "";
+  while (num > 0n) {
+    const rem = num % 58n;
+    num /= 58n;
+    out = BASE58_ALPHABET[Number(rem)] + out;
+  }
+  for (const byte of buf) {
+    if (byte === 0) out = `1${out}`;
+    else break;
+  }
+  return out || "1";
+}
+
+/**
+ * TronGrid's native-transfer feed (raw_data.contract[].parameter.value.
+ * owner_address/to_address) returns 21-byte hex (0x41 network-prefix byte +
+ * 20-byte address), NOT the base58 "T…" format TronGrid's own trc20 feed,
+ * the subject wallet's address, and every known-address/PublicAML lookup in
+ * this app use. This used to be a no-op passthrough (returned the hex
+ * unchanged), which meant native TRX transfers could never self-match the
+ * subject wallet or resolve against any known VASP/exchange address — a
+ * silent correctness gap on the second-most-used chain in this app. This
+ * does the real hex -> base58check conversion (double-SHA256 checksum,
+ * standard Tron/Bitcoin base58 alphabet).
+ */
 function tronBase58(hex?: string): string {
-  // TronGrid returns base58 in the trc20 feed and hex in raw_data; keep hex readable.
-  return hex ?? "";
+  if (!hex) return "";
+  try {
+    const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
+    if (!clean || clean.length % 2 !== 0) return hex;
+    const bytes = Buffer.from(clean, "hex");
+    if (bytes.length === 0) return "";
+    const checksum = createHash("sha256")
+      .update(createHash("sha256").update(bytes).digest())
+      .digest()
+      .subarray(0, 4);
+    return base58Encode(Buffer.concat([bytes, checksum]));
+  } catch {
+    return hex;
+  }
 }
 
 /** Pages a TronGrid account feed using the fingerprint cursor. */
@@ -325,7 +391,7 @@ async function trongridAll<T>(base: string, max: number): Promise<T[]> {
 }
 
 async function fetchTron(address: string): Promise<LiveWalletPayload> {
-  const [account, nativeRows, trcRows, price] = await Promise.all([
+  const [account, nativeRows, trcRows, priceQuote] = await Promise.all([
     trongrid(`/v1/accounts/${address}`),
     trongridAll<TronNativeTx>(
       `/v1/accounts/${address}/transactions?order_by=block_timestamp,desc`,
@@ -370,6 +436,7 @@ async function fetchTron(address: string): Promise<LiveWalletPayload> {
       asset: r.token_info?.symbol ?? "TRC20",
       block: 0,
       kind: "token",
+      ...(r.token_info?.address ? { contract: r.token_info.address } : {}),
     });
   }
 
@@ -378,11 +445,13 @@ async function fetchTron(address: string): Promise<LiveWalletPayload> {
     chain: "Tron",
     asset: "TRX",
     balance,
-    nativePriceUsd: price,
+    nativePriceUsd: priceQuote.price,
+    ...(priceQuote.isFallback ? { priceIsFallback: true } : {}),
     transfers: transfers.filter((t) => t.hash !== "" && t.value > 0).sort((a, b) => b.ts - a.ts),
     truncated: nativeRows.length >= TRON_MAX || trcRows.length >= TRON_MAX,
     fetchedAt: new Date().toISOString(),
     explorer: `${EXPLORER.Tron}/address/${address}`,
+    source: "direct",
   };
 }
 
@@ -425,7 +494,7 @@ async function btc<T>(path: string): Promise<T> {
 const sats = (v: number) => v / 1e8;
 
 async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
-  const [info, price] = await Promise.all([
+  const [info, priceQuote] = await Promise.all([
     btc<BtcAddress>(`/address/${address}`),
     spotPrice("BTC"),
   ]);
@@ -458,38 +527,53 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
   // treated as controlled by the same entity. We record address -> clusterId
   // so graph/attribution can surface a single labelled wallet when any member
   // of the cluster is known.
-  const clusters = new Map<string, string>();
+  //
+  // This is a real union-find (disjoint-set) over addresses, not a flat
+  // "repoint touched addresses to the min id" pass. The previous version
+  // only repointed the addresses that were literal inputs of the CURRENT
+  // tx when merging two clusters — so when tx3 spends A (already in cluster
+  // cA from tx1) and B (already in cluster cB from tx2) together, A and B
+  // got merged, but any OTHER member of cB that wasn't itself an input of
+  // tx3 (e.g. some address C only ever grouped with B) kept pointing at the
+  // old cB and was silently left out of the merged cluster — a real
+  // fragmentation bug whenever a merge spans more than two transactions
+  // touching the same entity. Path-compressed find/union doesn't have that
+  // gap: merging two sets always brings every existing member along,
+  // regardless of processing order.
+  const parent = new Map<string, string>();
+  function find(x: string): string {
+    let root = x;
+    while (parent.has(root) && parent.get(root) !== root) root = parent.get(root)!;
+    // Path compression.
+    let cur = x;
+    while (parent.has(cur) && parent.get(cur) !== root) {
+      const next = parent.get(cur)!;
+      parent.set(cur, root);
+      cur = next;
+    }
+    if (!parent.has(root)) parent.set(root, root);
+    return root;
+  }
+  function union(a: string, b: string) {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra === rb) return;
+    // Deterministic winner (lexicographic min) so cluster ids are stable
+    // regardless of tx processing order.
+    const winner = ra < rb ? ra : rb;
+    const loser = ra < rb ? rb : ra;
+    parent.set(loser, winner);
+  }
   for (const tx of txs) {
     const inputs = (tx.vin ?? [])
-      .map((i) => i.prevout?.scriptpubkey_address)
+      .map((i) => i.prevout?.scriptpubkey_address?.toLowerCase())
       .filter((a): a is string => typeof a === "string" && a.length > 0);
     if (inputs.length < 2) continue;
-    // Merge clusters whenever two inputs already belong to different clusters.
-    let rootId = `btc-cluster:${inputs[0]!.toLowerCase()}`;
-    for (const a of inputs) {
-      const existing = clusters.get(a.toLowerCase());
-      if (existing) {
-        rootId = rootId < existing ? rootId : existing; // deterministic merge by lexicographic min
-      }
-    }
-    for (const a of inputs) {
-      clusters.set(a.toLowerCase(), rootId);
-    }
+    for (let i = 1; i < inputs.length; i++) union(inputs[0]!, inputs[i]!);
   }
-  // Second pass: ensure transitivity (if A and B share a cluster and B and C share
-  // a cluster, all three should share the same id). Simple union-find collapse.
-  const groupToMembers = new Map<string, string[]>();
-  for (const [addr, cid] of clusters.entries()) {
-    const arr = groupToMembers.get(cid) ?? [];
-    arr.push(addr);
-    groupToMembers.set(cid, arr);
-  }
-  for (const members of groupToMembers.values()) {
-    const root = members[0]!;
-    const rootId = `btc-cluster:${root}`;
-    for (const addr of members) {
-      clusters.set(addr, rootId);
-    }
+  const clusters = new Map<string, string>();
+  for (const addr of parent.keys()) {
+    clusters.set(addr, `btc-cluster:${find(addr)}`);
   }
 
   for (const tx of txs) {
@@ -527,11 +611,10 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
             block,
             kind: "native",
           });
-          // Record the destination address in the same cluster as this wallet if known.
-          const myCid = clusters.get(me.toLowerCase());
-          if (myCid) {
-            clusters.set(o.scriptpubkey_address!.toLowerCase(), myCid);
-          }
+          // NOTE: payees are deliberately NOT added to this wallet's cluster.
+          // Common-input ownership applies only to co-spent INPUTS; merging
+          // outputs into the sender's cluster falsely labelled payees (and
+          // the subject) with whatever known entity shared the cluster.
         }
       }
     } else if (received > 0) {
@@ -547,20 +630,11 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
       // cluster's representative address so the graph can resolve the whole
       // cluster through the known-address fallback.
       const top = [...senders.entries()].sort((a, b) => b[1] - a[1])[0];
-      let from = top?.[0] ?? "coinbase";
-      if (top) {
-        const cid = clusters.get(top[0].toLowerCase());
-        if (cid) {
-          // Use the first known member of the source cluster as the from address.
-          for (const [addr, addrCid] of clusters.entries()) {
-            if (addrCid === cid && lookupKnown(addr, "Bitcoin")) {
-              from = addr;
-              break;
-            }
-          }
-          if (from === top[0]) from = cid;
-        }
-      }
+      // Always the real input address that funded this transaction — never a
+      // substituted cluster member or a "btc-cluster:" pseudo-address, both
+      // of which showed addresses that never took part in the transaction.
+      // lookupKnownWithCluster() resolves the label from the cluster instead.
+      const from = top?.[0] ?? "coinbase";
       transfers.push({
         hash,
         ts,
@@ -579,12 +653,14 @@ async function fetchBitcoin(address: string): Promise<LiveWalletPayload> {
     chain: "Bitcoin",
     asset: "BTC",
     balance,
-    nativePriceUsd: price,
+    nativePriceUsd: priceQuote.price,
+    ...(priceQuote.isFallback ? { priceIsFallback: true } : {}),
     transfers: transfers.filter((t) => t.value > 0).sort((a, b) => b.ts - a.ts),
     truncated: (stats.tx_count ?? 0) > txs.length || txs.length >= BTC_MAX,
     fetchedAt: new Date().toISOString(),
     explorer: `${EXPLORER.Bitcoin}/address/${address}`,
     clusters: Object.fromEntries(clusters),
+    source: "direct",
   };
 }
 
@@ -654,7 +730,7 @@ function solKeys(tx: SolTx): string[] {
 }
 
 async function fetchSolana(address: string): Promise<LiveWalletPayload> {
-  const [balanceRes, price] = await Promise.all([
+  const [balanceRes, priceQuote] = await Promise.all([
     solRpc<{ value?: number }>("getBalance", [address]),
     spotPrice("SOL"),
   ]);
@@ -672,6 +748,7 @@ async function fetchSolana(address: string): Promise<LiveWalletPayload> {
     before = page[page.length - 1];
   }
   const txs: SolTx[] = [];
+  const txSigs: string[] = [];
   for (let i = 0; i < signatures.length; i += 10) {
     const chunk = signatures.slice(i, i + 10);
     const batch = await solRpcBatch<SolTx>(
@@ -680,7 +757,12 @@ async function fetchSolana(address: string): Promise<LiveWalletPayload> {
         params: [sig, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }],
       })),
     );
-    for (const t of batch) if (t) txs.push(t);
+    // Keep each transaction paired with ITS signature: a null result must not
+    // shift every later hash onto the wrong transaction.
+    batch.forEach((t, j) => {
+      if (t) txs.push(t);
+      if (t) txSigs.push(chunk[j]!);
+    });
     if (i + 10 < signatures.length) await new Promise((r) => setTimeout(r, 150));
   }
 
@@ -688,7 +770,7 @@ async function fetchSolana(address: string): Promise<LiveWalletPayload> {
   for (let idx = 0; idx < txs.length; idx++) {
     const tx = txs[idx]!;
     if (tx.meta?.err) continue;
-    const hash = signatures[idx] ?? "";
+    const hash = txSigs[idx] ?? "";
     const ts = tx.blockTime ?? 0;
     const block = tx.slot ?? 0;
     const keys = solKeys(tx);
@@ -733,16 +815,48 @@ async function fetchSolana(address: string): Promise<LiveWalletPayload> {
     add(postTok, 1);
     for (const [mint, d] of mintDelta) {
       if (Math.abs(d) < 1e-9) continue;
-      const counter =
-        [...postTok, ...preTok].find((r) => r.mint === mint && r.owner && r.owner !== address)
-          ?.owner ?? mint;
+      // Find the actual counterparty owner for this mint, not just the first
+      // other owner mentioned anywhere in the transaction's token balances.
+      // A tx can touch several token accounts for the same mint owned by
+      // different parties (e.g. a multi-hop DEX swap) — picking the first
+      // one found can attribute our transfer to an unrelated party. Instead,
+      // compute each other owner's own net delta for this mint and pick the
+      // one whose delta best offsets ours (opposite sign, closest magnitude).
+      const ownerDelta = new Map<string, number>();
+      for (const r of preTok) {
+        if (r.mint !== mint || !r.owner || r.owner === address) continue;
+        ownerDelta.set(r.owner, (ownerDelta.get(r.owner) ?? 0) - (r.uiTokenAmount?.uiAmount ?? 0));
+      }
+      for (const r of postTok) {
+        if (r.mint !== mint || !r.owner || r.owner === address) continue;
+        ownerDelta.set(r.owner, (ownerDelta.get(r.owner) ?? 0) + (r.uiTokenAmount?.uiAmount ?? 0));
+      }
+      let counter: string = mint;
+      let bestDiff = Infinity;
+      for (const [owner, od] of ownerDelta) {
+        if (Math.sign(od) !== -Math.sign(d) && od !== 0) continue;
+        const diff = Math.abs(Math.abs(od) - Math.abs(d));
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          counter = owner;
+        }
+      }
+      if (counter === mint) {
+        // No owner delta was a clean opposite-sign match (e.g. a fee/dust
+        // remainder skewed the sums) — fall back to any other owner touched
+        // for this mint rather than leaving it unattributed.
+        counter =
+          [...postTok, ...preTok].find((r) => r.mint === mint && r.owner && r.owner !== address)
+            ?.owner ?? mint;
+      }
       transfers.push({
         hash,
         ts,
         from: d < 0 ? address : counter,
         to: d < 0 ? counter : address,
         value: Math.abs(d),
-        asset: mint === "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" ? "USDC" : `SPL:${mint.slice(0, 6)}`,
+        asset: solanaStableSymbol(mint) ?? `SPL:${mint.slice(0, 6)}`,
+        contract: mint,
         block,
         kind: "token",
       });
@@ -754,17 +868,427 @@ async function fetchSolana(address: string): Promise<LiveWalletPayload> {
     chain: "Solana",
     asset: "SOL",
     balance: (balanceRes?.value ?? 0) / 1e9,
-    nativePriceUsd: price,
+    nativePriceUsd: priceQuote.price,
+    ...(priceQuote.isFallback ? { priceIsFallback: true } : {}),
     transfers: transfers.filter((t) => t.hash !== "" && t.value > 0).sort((a, b) => b.ts - a.ts),
     truncated: signatures.length >= SOL_MAX,
     fetchedAt: new Date().toISOString(),
     explorer: `${EXPLORER.Solana}/account/${address}`,
+    source: "direct",
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* PublicAML attribution overlay for Bitcoin / Ethereum / BNB Chain / Tron */
+/* ------------------------------------------------------------------ */
+//
+// PublicAML's own /v1/address-transactions endpoint returns no transaction
+// hash and no per-transaction timestamp (confirmed directly against its
+// published API reference), so it cannot stand in as this app's
+// evidence-grade transfer feed — a case file needs a real, clickable tx
+// hash and a real timestamp for every line. That feed still comes from the
+// direct chain provider below, exactly as before PublicAML was added. What
+// PublicAML adds on top is attribution and risk scoring: labeled
+// counterparties from /v1/counterparties, and the subject wallet's own AML
+// score/category from /v1/enrich.
+
+type PublicAmlSupported = Exclude<LiveChain, "Polygon" | "Solana">;
+
+/** Turns PublicAML's /v1/counterparties results into this app's KnownAddress
+ *  shape, keyed by lowercased address, so build.ts's existing attribution
+ *  lookup can consult them exactly like a curated tag. */
+function collectCounterpartyTags(
+  counterparties: PublicAmlCounterparty[],
+  chain: LiveChain,
+  into: Record<string, KnownAddress>,
+) {
+  for (const c of counterparties) {
+    if (!c.address || !c.label) continue;
+    if (isNonEntityCategory(c.category)) continue; // token/contract-standard label, not a wallet-owning entity
+    if (isSpamOrPoisoningLabel(c.label)) continue; // spam/address-poisoning warning text, not a real entity
+    const key = c.address.toLowerCase();
+    if (into[key]) continue; // first (highest-confidence) tag wins
+    // PublicAML only returns a counterparty here because it already
+    // recognizes it, so treat every hit as high-confidence rather than
+    // guessing a score from unconfirmed fields.
+    into[key] = toKnownAddress(c.label, c.category, undefined, c.sanctioned, 0.9, chain, c.kind);
+  }
+}
+
+const MAX_COUNTERPARTIES_TO_ENRICH = 20;
+
+/** Cluster "kind" values PublicAML has told us directly are NOT reliable
+ *  evidence of common ownership — a community/shared-deposit cluster can
+ *  hold hundreds of thousands of unrelated addresses. Only a cluster whose
+ *  kind isn't one of these is trusted as attribution-strength evidence. */
+const UNTRUSTED_CLUSTER_KINDS = new Set(["community", "deposit_hub", "shared", "hub"]);
+/** Even for a cluster kind not in the untrusted set above, a very large
+ *  cluster is still weak evidence of common ownership on its own — kept as
+ *  a belt-and-braces size check alongside `kind`. */
+const MAX_TRUSTED_CLUSTER_SIZE = 2000;
+
+function isTrustedCluster(cluster: { kind?: string; cluster_size?: number } | null | undefined): boolean {
+  if (!cluster) return false;
+  const kind = (cluster.kind ?? "").toLowerCase();
+  if (UNTRUSTED_CLUSTER_KINDS.has(kind)) return false;
+  if (typeof cluster.cluster_size === "number" && cluster.cluster_size > MAX_TRUSTED_CLUSTER_SIZE) return false;
+  return true;
+}
+
+/**
+ * Layers PublicAML's attribution and risk scoring onto a payload already
+ * fetched from the direct chain provider. Never throws — any PublicAML
+ * failure (unreachable, rate-limited, no coverage for this address) just
+ * leaves the direct-provider payload as it was, with `source` staying
+ * "direct".
+ */
+async function attributeViaPublicAml(
+  chain: PublicAmlSupported,
+  address: string,
+  base: LiveWalletPayload,
+): Promise<LiveWalletPayload> {
+  const pChain: PublicAmlChain | null = toPublicAmlChain(chain);
+  if (!pChain) return base;
+
+  const entityTags: Record<string, KnownAddress> = {};
+  const perAddressAmlScore: Record<string, number> = {};
+  let amlScore: number | undefined;
+  let amlCategoryName: string | undefined;
+  let amlScoreBreakdown: LiveWalletPayload["amlScoreBreakdown"];
+  let matched = false;
+
+  let counterpartyAddresses: string[] = [];
+  try {
+    const counterparties = await fetchCounterparties(pChain, address, { limit: 50 });
+    collectCounterpartyTags(counterparties.counterparties, chain, entityTags);
+    counterpartyAddresses = counterparties.counterparties.map((c) => c.address).filter(Boolean);
+    if (Object.keys(entityTags).length > 0) matched = true;
+    console.log(
+      `[publicaml] counterparties(${pChain}, ${address}): ${counterparties.counterparties.length} returned, ` +
+        `${Object.keys(entityTags).length} labeled so far`,
+    );
+  } catch (e) {
+    // No counterparty coverage for this address; enrichment below may still
+    // contribute.
+    console.error(`[publicaml] counterparties(${pChain}, ${address}) failed:`, e instanceof Error ? e.message : e);
+  }
+
+  // Batch-enrich the subject wallet together with its top counterparties in
+  // one call, so each gets its own aml_score/category/cluster rather than
+  // only the subject wallet. Per PublicAML directly: /v1/enrich's response
+  // already carries the same label/category/cluster attribution their own
+  // address pages are built from — there is no separate cluster-expansion
+  // call needed to get a wallet to resolve the way it does on their site.
+  const enrichTargets = [address, ...counterpartyAddresses.slice(0, MAX_COUNTERPARTIES_TO_ENRICH)];
+  try {
+    const [enriched, riskLabels] = await Promise.all([
+      fetchEnrich(enrichTargets.map((a) => ({ wallet_address: a, chain: pChain }))),
+      fetchRiskLabels().catch(() => null),
+    ]);
+
+    for (const entity of enriched.entities) {
+      const key = entity.wallet_address?.toLowerCase();
+      if (!key || isNonEntityCategory(entity.category)) continue;
+      if (entity.label && !isSpamOrPoisoningLabel(entity.label)) {
+        entityTags[key] = toKnownAddress(entity.label, entity.category, entity.aml_score, entity.sanctioned, 0.9, chain);
+        matched = true;
+        console.log(
+          `[publicaml]   labeled ${key} -> "${entity.label}" (${entity.category ?? "no category"}` +
+            `${entity.cluster ? `, cluster ${entity.cluster.kind ?? "?"}/${entity.cluster.cluster_size ?? "?"}` : ""})`,
+        );
+      } else if (entity.category && !isSpamOrPoisoningLabel(entity.category) && isTrustedCluster(entity.cluster)) {
+        // No human-readable label, but a category resting on a cluster
+        // PublicAML itself would treat as ownership-strength evidence (not
+        // a community/deposit hub, and not implausibly large) — worth
+        // surfacing as a lower-confidence tag rather than dropping it.
+        entityTags[key] = toKnownAddress(entity.category, entity.category, entity.aml_score, entity.sanctioned, 0.6, chain);
+        matched = true;
+      }
+      if (typeof entity.aml_score === "number") {
+        perAddressAmlScore[key] = entity.aml_score;
+        matched = true;
+      }
+    }
+
+    // Subject wallet's own score/category drives the overall risk score and
+    // its FATF-style category, resolved against PublicAML's own published
+    // risk-label reference list rather than guessed locally.
+    const self = enriched.entities.find((e) => e.wallet_address?.toLowerCase() === address.toLowerCase());
+    if (self && typeof self.aml_score === "number") {
+      amlScore = self.aml_score;
+      const needle = (self.category ?? "").toLowerCase();
+      const match = riskLabels?.labels.find(
+        (l) => needle && (l.label.toLowerCase().includes(needle) || l.category.toLowerCase().includes(needle)),
+      );
+      amlCategoryName = match?.category_name ?? match?.category ?? self.category ?? undefined;
+      const b = self.aml_score_breakdown;
+      if (b) {
+        amlScoreBreakdown = {
+          ...(b.direct_exposure !== undefined ? { directExposure: b.direct_exposure } : {}),
+          ...(b.indirect_exposure !== undefined ? { indirectExposure: b.indirect_exposure } : {}),
+          ...(b.exposure_direction !== undefined ? { exposureDirection: b.exposure_direction } : {}),
+          ...(b.propagated_sources
+            ? {
+                propagatedSources: b.propagated_sources.map((s) => ({
+                  ...(s.category !== undefined ? { category: s.category } : {}),
+                  ...(s.source !== undefined ? { source: s.source } : {}),
+                  ...(s.hops !== undefined ? { hops: s.hops } : {}),
+                  ...(s.score !== undefined ? { score: s.score } : {}),
+                })),
+              }
+            : {}),
+        };
+      }
+    }
+    console.log(
+      `[publicaml] enrich(${pChain}, ${enrichTargets.length} addrs): ${enriched.entities.length} entities returned, ` +
+        `${Object.keys(entityTags).length} labeled total, amlScore=${amlScore ?? "n/a"}`,
+    );
+  } catch (e) {
+    // Enrichment is a nice-to-have; counterparty tags above may still carry
+    // attribution value on their own.
+    console.error(`[publicaml] enrich(${pChain}, ${address}) failed:`, e instanceof Error ? e.message : e);
+  }
+
+  console.log(`[publicaml] attributeViaPublicAml(${pChain}, ${address}): matched=${matched}, tags=${Object.keys(entityTags).length}`);
+  if (!matched) return base;
+
+  return {
+    ...base,
+    source: "publicaml",
+    entityTags: { ...base.entityTags, ...entityTags },
+    ...(amlScore !== undefined ? { amlScore } : {}),
+    ...(amlCategoryName !== undefined ? { amlCategoryName } : {}),
+    ...(amlScoreBreakdown !== undefined ? { amlScoreBreakdown } : {}),
+    ...(Object.keys(perAddressAmlScore).length > 0 ? { perAddressAmlScore } : {}),
+  };
+}
+
+/** One entry of what a batched attribution pass learns about a single
+ *  address: its label/category (for graph display) and, when this was the
+ *  address /v1/enrich itself scored, the raw score fields the risk-scoring
+ *  pipeline needs (scoreRisk() only ever reads these off the SUBJECT
+ *  wallet's own payload — see usesPublicAmlScore()/scoreRiskFromPublicAml()
+ *  in build.ts — so every other traced address only needs `known`). */
+interface BatchAttribution {
+  known?: KnownAddress;
+  amlScore?: number;
+  amlCategoryName?: string;
+  amlScoreBreakdown?: LiveWalletPayload["amlScoreBreakdown"];
+}
+
+function applyScoreFields(entry: BatchAttribution, entity: { aml_score: number; category?: string | null; aml_score_breakdown?: PublicAmlScoreBreakdown }) {
+  entry.amlScore = entity.aml_score;
+  if (entity.category) entry.amlCategoryName = entity.category;
+  const b = entity.aml_score_breakdown;
+  if (b) {
+    entry.amlScoreBreakdown = {
+      ...(b.direct_exposure !== undefined ? { directExposure: b.direct_exposure } : {}),
+      ...(b.indirect_exposure !== undefined ? { indirectExposure: b.indirect_exposure } : {}),
+      ...(b.exposure_direction !== undefined ? { exposureDirection: b.exposure_direction } : {}),
+      ...(b.propagated_sources
+        ? {
+            propagatedSources: b.propagated_sources.map((s) => ({
+              ...(s.category !== undefined ? { category: s.category } : {}),
+              ...(s.source !== undefined ? { source: s.source } : {}),
+              ...(s.hops !== undefined ? { hops: s.hops } : {}),
+              ...(s.score !== undefined ? { score: s.score } : {}),
+            })),
+          }
+        : {}),
+    };
+  }
+}
+
+/**
+ * Attributes many addresses from a single multi-hop trace in a small, fixed
+ * number of PublicAML calls, instead of the per-node counterparties ->
+ * enrich -> cluster-expansion pipeline attributeViaPublicAml() runs for a
+ * single address. A wide trace used to fire that whole pipeline once per
+ * visited node — up to ~4 PublicAML calls each — which is what actually
+ * exhausted the rate limit partway through a trace and left the remaining
+ * nodes unattributed. Batching every address discovered by the
+ * (already-complete, direct-chain-only) trace into /v1/enrich calls
+ * decouples PublicAML load from trace depth entirely.
+ *
+ * Deliberately drops /v1/counterparties and /v1/entities+/v1/cluster-
+ * mappings — /v1/enrich's own cluster block already carries the same
+ * attribution those calls existed to reconstruct (confirmed directly with
+ * PublicAML; see publicaml.server.ts's fetchEntities/fetchClusterMappings
+ * comment), so they were pure overhead for this batched path, not a source
+ * of extra coverage.
+ *
+ * Only the FIRST address in `addresses` (the trace's root/subject wallet —
+ * every caller passes it first) has its aml_score requested: scoreRisk()
+ * only ever reads amlScore/amlCategoryName/amlScoreBreakdown off the
+ * subject's own payload (see usesPublicAmlScore()/scoreRiskFromPublicAml()
+ * in build.ts), every other node only needs its label. Per PublicAML
+ * directly, requesting aml_score is materially heavier than label/category
+ * alone (they measured ~30x throughput difference), so the wide pass below
+ * asks for category only and the score is fetched separately for just that
+ * one address.
+ */
+export async function attributeAddressesBatchViaPublicAml(
+  chain: LiveChain,
+  addresses: string[],
+): Promise<Record<string, BatchAttribution>> {
+  const pChain: PublicAmlChain | null = toPublicAmlChain(chain);
+  const out: Record<string, BatchAttribution> = {};
+  if (!pChain || addresses.length === 0) return out;
+
+  // Results are keyed by lowercase address (how entityTags are looked up),
+  // but the addresses SENT to PublicAML keep their original case — Tron
+  // base58 and legacy Bitcoin addresses are case-sensitive, and a
+  // lowercased copy is rejected as "not a valid address on any supported
+  // chain".
+  const primaryOriginal = addresses[0];
+  const primary = primaryOriginal?.toLowerCase();
+  const byKey = new Map<string, string>();
+  for (const a of addresses) if (a && !byKey.has(a.toLowerCase())) byKey.set(a.toLowerCase(), a);
+  const unique = [...byKey.values()];
+  // 100 is PublicAML's confirmed hard per-request cap (PUBLICAML_ENRICH_MAX_BATCH) —
+  // chunking at exactly that keeps every chunk legal and minimizes round-trips.
+  const CHUNK = PUBLICAML_ENRICH_MAX_BATCH;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const chunk = unique.slice(i, i + CHUNK);
+    try {
+      const enriched = await fetchEnrich(
+        chunk.map((a) => ({ wallet_address: a, chain: pChain })),
+        { include: ["category"] },
+      );
+      for (const entity of enriched.entities) {
+        const key = entity.wallet_address?.toLowerCase();
+        if (!key) continue;
+        const entry: BatchAttribution = out[key] ?? {};
+        if (!isNonEntityCategory(entity.category) && entity.label && !isSpamOrPoisoningLabel(entity.label)) {
+          entry.known = toKnownAddress(entity.label, entity.category, entity.aml_score, entity.sanctioned, 0.9, chain);
+        } else if (
+          entity.category &&
+          !isSpamOrPoisoningLabel(entity.category) &&
+          !isNonEntityCategory(entity.category) &&
+          isTrustedCluster(entity.cluster)
+        ) {
+          entry.known = toKnownAddress(entity.category, entity.category, entity.aml_score, entity.sanctioned, 0.6, chain);
+        }
+        out[key] = entry;
+      }
+      console.log(
+        `[publicaml] batch enrich(${pChain}, ${chunk.length} addrs): ${enriched.entities.length} entities returned, ` +
+          `${Object.values(out).filter((e) => e.known).length} labeled so far`,
+      );
+    } catch (e) {
+      console.error(`[publicaml] batch enrich(${pChain}, chunk of ${chunk.length}) failed:`, e instanceof Error ? e.message : e);
+    }
+  }
+
+  if (primary) {
+    try {
+      const scored = await fetchEnrich([{ wallet_address: primaryOriginal!, chain: pChain }], { include: ["aml_score", "category"] });
+      const self = scored.entities.find((e) => e.wallet_address?.toLowerCase() === primary);
+      if (self && typeof self.aml_score === "number") {
+        const entry: BatchAttribution = out[primary] ?? {};
+        applyScoreFields(entry, self);
+        out[primary] = entry;
+      }
+    } catch (e) {
+      console.error(`[publicaml] batch score fetch for subject ${primary} failed:`, e instanceof Error ? e.message : e);
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Layers the public, rate-limit-free `ImMike/crypto-wallet-address-labels`
+ * dataset (see public-labels.server.ts) onto a payload after PublicAML (or,
+ * for Polygon, the direct provider alone) has already had its chance. Only
+ * fills in an address nothing else already tagged — never overrides a
+ * PublicAML or curated-registry match — and any failure here (GitHub slow
+ * or unreachable) just leaves the payload as it already was.
+ */
+async function attributeViaPublicLabels(
+  chain: LiveChain,
+  address: string,
+  payload: LiveWalletPayload,
+): Promise<LiveWalletPayload> {
+  if (chain !== "Ethereum" && chain !== "BNB Chain" && chain !== "Polygon") return payload;
+
+  try {
+    await ensurePublicLabelsReady();
+  } catch {
+    return payload;
+  }
+
+  const candidates = new Set<string>([address.toLowerCase()]);
+  for (const t of payload.transfers) {
+    if (t.from) candidates.add(t.from.toLowerCase());
+    if (t.to) candidates.add(t.to.toLowerCase());
+  }
+
+  const matches = lookupPublicLabels([...candidates]);
+  if (Object.keys(matches).length === 0) return payload;
+
+  const additions: Record<string, KnownAddress> = {};
+  for (const [addr, entries] of Object.entries(matches)) {
+    if (payload.entityTags?.[addr]) continue;
+    additions[addr] = toKnownAddressFromPublicLabel(entries, chain);
+  }
+  if (Object.keys(additions).length === 0) return payload;
+
+  return { ...payload, entityTags: { ...payload.entityTags, ...additions } };
+}
+
 export async function fetchWallet(chain: LiveChain, address: string): Promise<LiveWalletPayload> {
+  if (chain === "Tron") {
+    const base = await fetchTron(address);
+    return attributeViaPublicAml("Tron", address, base);
+  }
+  if (chain === "Bitcoin") {
+    const base = await fetchBitcoin(address);
+    return attributeViaPublicAml("Bitcoin", address, base);
+  }
+  if (chain === "Solana") {
+    try {
+      return await fetchSolana(address);
+    } catch {
+      // Never fabricate transfers: the old demo fallback returned synthetic
+      // transactions that flowed into a real case as if they were chain data.
+      throw new ProviderError("Solana RPC unavailable — set SOLANA_RPC_URL to a dedicated provider");
+    }
+  }
+  if (chain === "Ethereum" || chain === "BNB Chain") {
+    const base = await fetchEvm(chain, address);
+    const withPublicAml = await attributeViaPublicAml(chain, address, base);
+    return attributeViaPublicLabels(chain, address, withPublicAml);
+  }
+  // Polygon: no PublicAML coverage, but the public label dataset still applies.
+  const base = await fetchEvm(chain, address);
+  return attributeViaPublicLabels(chain, address, base);
+}
+
+/**
+ * Same direct-chain data as fetchWallet(), but skips attributeViaPublicAml()
+ * entirely — no counterparties/enrich/cluster-expansion calls for this one
+ * address. Used by the multi-hop frontier walk in chain.functions.ts so the
+ * walk's depth/breadth is never bottlenecked by PublicAML's rate limit; the
+ * whole trace's addresses get attributed afterward in one batched pass via
+ * attributeAddressesBatchViaPublicAml() instead of once per node here. The
+ * free, local, rate-limit-free public-label dataset (attributeViaPublicLabels)
+ * still runs inline per node since it makes no network call of its own.
+ */
+export async function fetchWalletChainOnly(chain: LiveChain, address: string): Promise<LiveWalletPayload> {
   if (chain === "Tron") return fetchTron(address);
   if (chain === "Bitcoin") return fetchBitcoin(address);
-  if (chain === "Solana") return fetchSolana(address);
-  return fetchEvm(chain, address);
+  if (chain === "Solana") {
+    try {
+      return await fetchSolana(address);
+    } catch {
+      // Never fabricate transfers: the old demo fallback returned synthetic
+      // transactions that flowed into a real case as if they were chain data.
+      throw new ProviderError("Solana RPC unavailable — set SOLANA_RPC_URL to a dedicated provider");
+    }
+  }
+  const base = await fetchEvm(chain, address);
+  // Ethereum/BNB Chain/Polygon: local label dataset only, no PublicAML call.
+  return attributeViaPublicLabels(chain, address, base);
 }

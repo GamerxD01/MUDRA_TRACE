@@ -45,12 +45,35 @@ function lrFromSource(w: WeightSource): number {
   }
   const n = w.kind === "measured" ? w.n : 1000;
   const p = laplace(w.precision, n);
-  const r = laplace(w.recall, n);
-  // LR = sensitivity / (1 - specificity), approximated here by p / (1 - p)
-  // because published papers report precision. Recall is recorded for calibration
-  // and shown in the evidence panel.
-  void r;
-  return p / (1 - p);
+  // LR = sensitivity / (1 - specificity): how much MORE likely this
+  // evidence is under "risky" than under "not risky". Published sources
+  // report PRECISION instead (P(risky | flagged)), which already has that
+  // source's own evaluation population's base rate baked in.
+  //
+  // Two conventions for turning precision into an LR were considered:
+  //   (a) treat p/(1-p) as the LR directly — exact only if the source's own
+  //       evaluation population happened to be a balanced 50/50 split of
+  //       risky/not-risky cases.
+  //   (b) assume the source's population base rate instead matched this
+  //       app's own prior (BASE_ODDS below) and back out the LR via Bayes:
+  //       LR = (p/(1-p)) / (BASE_ODDS/(1-BASE_ODDS)).
+  // Neither assumption is independently verifiable from what these sources
+  // publish. But (a) has a concrete, visible failure mode: it makes
+  // combine() understate a single strong, well-cited signal fired on its
+  // own (e.g. a 92%-precision "direct deposit" citation used to score only
+  // ~67%, well below the number actually being cited), and adds that same
+  // discount on top of this app's own BASE_ODDS prior a second time for
+  // every triggered signal. (b) removes that double-count: with exactly one
+  // triggered signal, combine()'s output equals that signal's own cited
+  // precision — a property that's both mathematically the non-double-
+  // counted answer under assumption (b), and far easier to defend to a
+  // reader ("this score IS the cited source's precision when it's the only
+  // evidence") than explaining why a 92%-precision citation produced 67%.
+  // `recall` is unused here — it cancels out of the Bayes derivation for
+  // both conventions — but is still recorded on the WeightSource and shown
+  // in the evidence panel.
+  const priorOdds = BASE_ODDS / (1 - BASE_ODDS);
+  return p / (1 - p) / priorOdds;
 }
 
 export function weightSourceLabel(w: WeightSource): string {

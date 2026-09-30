@@ -56,16 +56,54 @@ for (const g of LABELLED_GROUPS) {
 
 /* ---------------- layer 2: OFAC sanctioned / threat ecosystems ---------------- */
 
+/**
+ * The generated file stamps every entry type "Sanctioned", but ~99% of it is
+ * the Ransomwhere dataset (ransomware payment addresses), not a sanctions
+ * designation. Classify each entry by its SOURCE dataset so a ransomware
+ * address is reported as ransomware exposure, and only genuine designations
+ * (OFAC SDN, Japan MOF, France Trésor) are reported as sanctions. Israel MOD
+ * crypto seizures are terror-financing designations.
+ */
+function datasetOf(note: string | undefined): string {
+  const m = /\(([^)]+)\)/.exec(note ?? "");
+  return (m?.[1] ?? "").toLowerCase();
+}
+const DATASET_LABEL: Record<string, string> = {
+  ransomwhere: "Ransomwhere (via OpenSanctions)",
+  us_ofac_sdn: "US OFAC SDN list (via OpenSanctions)",
+  il_mod_crypto: "Israel MOD terror-financing seizures (via OpenSanctions)",
+  jp_mof_sanctions: "Japan MOF sanctions (via OpenSanctions)",
+  fr_tresor_gels_avoir: "France Trésor asset freezes (via OpenSanctions)",
+  us_fbi_lazarus_crypto: "FBI Lazarus Group attribution (via OpenSanctions)",
+};
+const looksLikeAddress = (n: string) => /^(0x[0-9a-fA-F]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|bc1[0-9a-z]{20,}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/.test(n);
+
 for (const g of SANCTIONED_GROUPS) {
+  const ds = datasetOf(g.info.note);
+  const isRansom = ds.includes("ransomwhere");
+  const isTerror = ds.includes("il_mod");
+  const isLazarus = ds.includes("lazarus");
+  const name = looksLikeAddress(g.info.name)
+    ? isRansom
+      ? "Ransomware payment address"
+      : isTerror
+        ? "Terror-financing designated address"
+        : "Sanctioned address"
+    : g.info.name;
   const info: KnownAddress = {
-    name: g.info.name,
-    entityId: g.info.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48),
-    type: g.info.type,
-    role: "sanctioned",
+    name,
+    entityId: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48),
+    // Ransomware addresses are threat-labelled (type "Ransomware", non-service
+    // "illicit" role) — never a sanctions hit, never an OFAC claim.
+    type: isRansom ? "Ransomware" : "Sanctioned",
+    role: isRansom ? "illicit" : "sanctioned",
     risk: g.info.risk,
     kyc: "NONE",
-    note: g.info.note,
-  };
+    // threatOf() reads "terror" from the note; Lazarus is a state-sponsored
+    // sanctioned actor.
+    note: isTerror ? `${g.info.note ?? ""} terror-financing designation` : isLazarus ? `${g.info.note ?? ""} (DPRK Lazarus)` : g.info.note,
+    source: DATASET_LABEL[ds] ?? "OpenSanctions",
+  } as KnownAddress;
   for (const a of g.addresses) RAW[a.toLowerCase()] = info;
 }
 
@@ -220,7 +258,7 @@ export const THREAT_LABEL: Record<ThreatCategory, string> = {
   ransomware: "Ransomware ecosystem",
   darknet: "Darknet market / illicit service",
   terror: "Terrorism-financing designation",
-  sanctioned: "Sanctioned entity (OFAC SDN)",
+  sanctioned: "Sanctioned entity (sanctions list)",
   fraud: "Fraud / scam network",
   mixer: "Mixer or no-KYC swap service",
 };

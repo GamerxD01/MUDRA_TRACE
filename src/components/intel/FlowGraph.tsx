@@ -8,6 +8,7 @@ import {
   Route,
   ShieldAlert,
   Waypoints,
+  X,
 } from "lucide-react";
 import type { CaseGraph, GraphEdge, GraphNode } from "@/lib/intel/types";
 import { cn } from "@/lib/utils";
@@ -36,16 +37,22 @@ const KIND_STYLE: Record<
 };
 
 
-const NODE_W = 168;
+// Wide enough to show most entity names in full (e.g. "PROXY (EIP-1967
+// TRANSPARENT)", "DEPOSIT → HUB 0X9222…") instead of cutting them at 19
+// characters; nodes sit 320px apart horizontally, so edge labels still fit.
+const NODE_W = 224;
 const NODE_H = 62;
 
 interface Props {
   graph: CaseGraph;
   height?: number;
   vaspName?: string | null;
+  /** True when the underlying wallet data is seeded/synthetic (Solana has no
+   *  wired live source yet), never real chain data. */
+  demoData?: boolean;
 }
 
-export function FlowGraph({ graph, height = 560, vaspName }: Props) {
+export function FlowGraph({ graph, height = 560, vaspName, demoData = false }: Props) {
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const [selected, setSelected] = useState<GraphNode | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -159,6 +166,11 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
         <Button size="sm" onClick={startTrace} className="h-7 gap-1.5 text-[0.6875rem] tracking-wider">
           <Route className="size-3.5" /> TRACE TO NEAREST VASP
         </Button>
+        {demoData ? (
+          <Tag tone="critical" className="animate-none">
+            DEMO DATA
+          </Tag>
+        ) : null}
         <div className="flex items-center gap-1 rounded-sm border border-border bg-surface p-0.5">
           <button
             onClick={() => setView((v) => ({ ...v, k: Math.min(2.4, v.k * 1.2) }))}
@@ -267,6 +279,39 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
             </marker>
           </defs>
           <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+            {/* Strands and value labels are drawn as two separate passes
+             *  (all paths, then all labels) rather than interleaved per
+             *  edge. With this many edges converging on shared hub nodes,
+             *  interleaving meant a later edge's curve could paint over an
+             *  earlier edge's label box while an earlier edge's curve sat
+             *  under a later one's — which edge "won" depended on array
+             *  order, not on anything visual, so some strands looked like
+             *  they ran above their label and some below. Drawing every
+             *  strand first and every label box after guarantees every
+             *  value box sits above every connecting line, everywhere. */}
+            {visibleEdges.map((e) => {
+              const hot = tracing
+                ? pathEdges.has(e.id) &&
+                  graph.vaspPath.indexOf(e.to) <= traceStep &&
+                  traceStep >= 0
+                : false;
+              const a = nodeById[e.from];
+              const b = nodeById[e.to];
+              if (!a || !b) return null;
+              return (
+                <path
+                  key={e.id}
+                  d={edgePath(e)}
+                  fill="none"
+                  stroke={hot ? "var(--primary)" : "var(--border)"}
+                  strokeWidth={hot ? 2.4 : 1.4}
+                  markerEnd={hot ? "url(#arrow-hot)" : "url(#arrow)"}
+                  strokeDasharray={hot ? "8 6" : undefined}
+                  style={hot ? { animation: "trace-dash 1s linear infinite" } : undefined}
+                />
+              );
+            })}
+
             {visibleEdges.map((e) => {
               const hot = tracing
                 ? pathEdges.has(e.id) &&
@@ -279,31 +324,20 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
               const mx = (a.x + NODE_W + b.x) / 2;
               const my = (a.y + b.y) / 2 + NODE_H / 2;
               return (
-                <g key={e.id}>
-                  <path
-                    d={edgePath(e)}
-                    fill="none"
+                <g key={e.id} transform={`translate(${mx - 46}, ${my - 26})`}>
+                  <rect
+                    width="92"
+                    height="34"
+                    rx="3"
+                    fill="var(--card)"
                     stroke={hot ? "var(--primary)" : "var(--border)"}
-                    strokeWidth={hot ? 2.4 : 1.4}
-                    markerEnd={hot ? "url(#arrow-hot)" : "url(#arrow)"}
-                    strokeDasharray={hot ? "8 6" : undefined}
-                    style={hot ? { animation: "trace-dash 1s linear infinite" } : undefined}
                   />
-                  <g transform={`translate(${mx - 46}, ${my - 26})`}>
-                    <rect
-                      width="92"
-                      height="34"
-                      rx="3"
-                      fill="var(--card)"
-                      stroke={hot ? "var(--primary)" : "var(--border)"}
-                    />
-                    <text x="8" y="14" className="mono" fontSize="10" fill="var(--foreground)">
-                      {amount(e.amount, e.asset)}
-                    </text>
-                    <text x="8" y="26" className="mono" fontSize="9" fill="var(--muted-foreground)">
-                      {usd(e.usd)} · {e.txCount} tx
-                    </text>
-                  </g>
+                  <text x="8" y="14" className="mono" fontSize="10" fill="var(--foreground)">
+                    {amount(e.amount, e.asset)}
+                  </text>
+                  <text x="8" y="26" className="mono" fontSize="9" fill="var(--muted-foreground)">
+                    {usd(e.usd)} · {e.txCount} tx
+                  </text>
                 </g>
               );
             })}
@@ -353,8 +387,15 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
                   <text x="12" y="19" fontSize="10" fill="var(--muted-foreground)" letterSpacing="1">
                     {s.badge}
                   </text>
-                  <text x="12" y="36" fontSize="12" fontWeight="600" fill="var(--foreground)">
-                    {n.label.length > 20 ? `${n.label.slice(0, 19)}…` : n.label}
+                  <title>{n.address ? `${n.label}\n${n.address}` : n.label}</title>
+                  <text
+                    x="12"
+                    y="36"
+                    fontSize={n.label.length > 26 ? 10.5 : 12}
+                    fontWeight="600"
+                    fill="var(--foreground)"
+                  >
+                    {n.label.length > 32 ? `${n.label.slice(0, 31)}…` : n.label}
                   </text>
                   <text x="12" y="51" className="mono" fontSize="10" fill="var(--muted-foreground)">
                     {n.sub}
@@ -395,10 +436,19 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
               <Tag tone={selected.kind === "vasp" ? "vasp" : "primary"}>
                 {KIND_STYLE[selected.kind].badge}
               </Tag>
-              <RiskChip score={selected.risk} />
+              <div className="flex items-center gap-1.5">
+                <RiskChip score={selected.risk} />
+                <button
+                  onClick={() => setSelected(null)}
+                  className="grid size-5 place-items-center rounded-sm text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                  aria-label="Close inspector"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
             </div>
             <div className="mt-2 text-sm font-semibold">{selected.label}</div>
-            <AddressCell
+            <AddressCell full
               value={selected.address ?? selected.sub}
               chain={selected.chain}
               head={12}
@@ -463,10 +513,23 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
       </div>
 
       {/* trace explanation */}
-      {tracing || traceStep >= 0 ? (
+      {/* Hidden when there is no real path (fewer than two nodes). */}
+      {(tracing || traceStep >= 0) && graph.vaspPath.length >= 2 ? (
         <div className="absolute bottom-3 right-3 z-10 w-80 rounded-sm border border-primary/40 bg-card/92 p-3 backdrop-blur">
-          <div className="label-xs flex items-center gap-1.5 text-primary">
-            <Waypoints className="size-3.5" /> Shortest path to VASP
+          <div className="flex items-center justify-between">
+            <div className="label-xs flex items-center gap-1.5 text-primary">
+              <Waypoints className="size-3.5" /> Shortest path to VASP
+            </div>
+            <button
+              onClick={() => {
+                setTracing(false);
+                setTraceStep(-1);
+              }}
+              className="grid size-5 place-items-center rounded-sm text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+              aria-label="Close"
+            >
+              <X className="size-3.5" />
+            </button>
           </div>
           <div className="mono mt-2 text-[0.6875rem] leading-relaxed text-foreground">
             {graph.vaspPath
@@ -474,14 +537,18 @@ export function FlowGraph({ graph, height = 560, vaspName }: Props) {
               .join("  →  ")}
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            {graph.vaspPath.length - 1} hops to{" "}
-            <span className="text-vasp">{vaspName ?? "terminal cluster"}</span>. The terminal
-            deposit address forwards exclusively to the exchange hot wallet, with no intermediary
-            after deposit.
+            {graph.vaspPath.length - 1} hop{graph.vaspPath.length === 2 ? "" : "s"} to{" "}
+            <span className="text-vasp">{vaspName ?? "terminal cluster"}</span>.
           </p>
           <div className="mt-2 text-[0.625rem] text-muted-foreground">
             Last edge observed{" "}
-            {utc(graph.edges[graph.edges.length - 1]?.timestamp ?? new Date().toISOString())}
+            {(() => {
+              // Latest edge timestamp (edges aren't time-ordered); "—" if none.
+              const ts = graph.edges
+                .map((e) => Date.parse(e.timestamp))
+                .filter((n) => Number.isFinite(n));
+              return ts.length ? utc(new Date(Math.max(...ts)).toISOString()) : "—";
+            })()}
           </div>
         </div>
       ) : null}

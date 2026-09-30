@@ -2,6 +2,7 @@ import type {
   Attribution,
   CaseGraph,
   Chain,
+  CrossChainHop,
   GraphEdge,
   GraphNode,
   Investigation,
@@ -21,9 +22,12 @@ import {
   type KnownAddress,
   type ThreatCategory,
 } from "../known-addresses";
-import { usd as fmtUsd } from "../format";
+import { usd as fmtUsd, riskBand as band } from "../format";
 import { computeVerdict, type VerdictType } from "../verdict";
+import { getDraftingFloor, getLargeTransferThreshold } from "../drafting-floor";
 import { canonicalNearestVasp } from "../nearest";
+import { isServableEntity } from "../custodial";
+import { isPricedStable } from "../stablecoins";
 import type { LiveTrace, LiveTransfer, LiveWalletPayload } from "./types";
 import {
   combine,
@@ -34,19 +38,23 @@ import {
   weightSourceLabel,
 } from "./scoring";
 
-const STABLES = new Set(["USDT", "USDC", "DAI", "BUSD", "TUSD", "FDUSD", "USDD", "PYUSD"]);
-
 function usdOf(t: LiveTransfer, p: LiveWalletPayload): number {
   if (t.asset === p.asset) return t.value * p.nativePriceUsd;
-  if (STABLES.has(t.asset.toUpperCase())) return t.value;
+  // Priced by canonical contract, not symbol — a spam token named "USDT"
+  // is worth nothing (see stablecoins.ts).
+  if (isPricedStable(t.asset, t.contract)) return t.value;
   return 0;
 }
 
-function band(score: number): RiskBand {
-  if (score >= 85) return "CRITICAL";
-  if (score >= 65) return "HIGH";
-  if (score >= 40) return "MEDIUM";
-  return "LOW";
+// True when usdOf() can actually price this transfer (native asset or a
+// recognised stablecoin). A transfer in some other ERC-20/TRC-20/SPL token
+// silently prices at $0 above — that's a "we don't know", not "this
+// transfer moved zero value". Threshold-sensitive typology checks (e.g.
+// structuring's "<$10k", peel-chain's "4x the sibling") must not treat an
+// unpriced transfer as if it were genuinely small, or a large unpriced
+// token movement gets miscounted as evidence of sub-threshold structuring.
+function hasKnownPrice(t: LiveTransfer, p: LiveWalletPayload): boolean {
+  return t.asset === p.asset || isPricedStable(t.asset, t.contract);
 }
 
 function iso(ts: number) {
@@ -73,6 +81,13 @@ function kindOf(known: KnownAddress | undefined): GraphNode["kind"] {
       return "otc";
     case "deposit":
       return "deposit";
+    // New non-custodial roles must not fall through to "vasp". There is no
+    // dedicated "illicit" graph kind yet; "intermediary" (high-risk colour)
+    // avoids both the VASP and the SANCTIONED badge.
+    case "illicit":
+      return "intermediary";
+    case "unknown":
+      return "unknown";
     default:
       return "vasp";
   }
@@ -94,8 +109,14 @@ interface Counterparty {
 }
 
 function resolveKnown(other: string, p: LiveWalletPayload): KnownAddress | undefined {
-  // Direct tag or, for Bitcoin, common-input-ownership cluster fallback.
-  return lookupKnown(other, p.chain) ?? lookupKnownWithCluster(other, p.chain as Chain, p.clusters);
+  // Direct tag, then for Bitcoin the common-input-ownership cluster fallback,
+  // then any PublicAML-sourced entity tag for this address (self or
+  // counterparty) collected while fetching this wallet's live data.
+  return (
+    lookupKnown(other, p.chain) ??
+    lookupKnownWithCluster(other, p.chain as Chain, p.clusters) ??
+    p.entityTags?.[other.toLowerCase()]
+  );
 }
 
 function aggregate(p: LiveWalletPayload): Counterparty[] {
@@ -126,15 +147,26 @@ function aggregate(p: LiveWalletPayload): Counterparty[] {
         lastTs: 0,
         asset: t.asset,
         amount: 0,
-        risk: known?.risk ?? 52,
+        // Unattributed counterparty: no evidence of risk → 0 (was an
+        // arbitrary 52 that made every unknown wallet look mid-risk).
+        risk: known?.risk ?? 0,
         clusterId: p.clusters?.[lookupAddr.toLowerCase()] ?? undefined,
       } satisfies Counterparty);
     if (outbound) c.outUsd += usd;
     else c.inUsd += usd;
     c.usd += usd;
     c.txCount += 1;
-    c.amount += t.value;
-    c.asset = t.asset;
+    // Only accumulate `amount` for transfers in the SAME asset as already
+    // tracked (fixed to the first transfer seen for this counterparty) —
+    // previously this summed raw `value` across whatever assets a
+    // counterparty was seen with (e.g. 2.5 ETH + 40000 of some token both
+    // added into one number), then labeled the sum with whichever asset the
+    // last transfer happened to be, producing a meaningless amount/unit
+    // pairing on the graph edge. `usd`/`inUsd`/`outUsd` above already
+    // correctly total value across assets, so only the raw-amount display
+    // field needs this guard.
+    if (c.txCount === 1) c.asset = t.asset;
+    if (t.asset === c.asset) c.amount += t.value;
     c.lastTs = Math.max(c.lastTs, t.ts);
     map.set(key, c);
   }
@@ -183,6 +215,269 @@ const COUNTERPARTY_SOURCE: Signal["weightSource"] = {
   kind: "capped-placeholder",
   note: "Counterparty-risk heuristic; awaiting reviewed-case measurement.",
 };
+
+const PUBLICAML_SOURCE: Signal["weightSource"] = {
+  kind: "published-prior",
+  citation: "Live AML risk score for the subject wallet",
+  precision: 0.8,
+  recall: 0.7,
+};
+
+/** Chains where PublicAML's own `aml_score` is used as the risk score of
+ *  record outright, rather than as one signal folded into this app's own
+ *  `combine()` pipeline — Polygon and Solana have no PublicAML coverage and
+ *  keep the original combine()-based scoring unconditionally. */
+const PUBLICAML_PRIMARY_CHAINS = new Set(["Bitcoin", "Ethereum", "BNB Chain", "Tron"]);
+
+function usesPublicAmlScore(p: LiveWalletPayload): boolean {
+  return PUBLICAML_PRIMARY_CHAINS.has(p.chain) && typeof p.amlScore === "number";
+}
+
+/** Score floors applied when the CURATED registry (OFAC SDN / known mixers)
+ *  independently flags a counterparty — see hardRegistryHits() below for why
+ *  these can't just be left out on PublicAML-scored chains. */
+const SANCTIONED_SCORE_FLOOR = 90;
+const MIXER_SCORE_FLOOR = 70;
+
+/** Same floor policy as SANCTIONED_SCORE_FLOOR / MIXER_SCORE_FLOOR above,
+ *  but for a detected typology's own severity label. Every behavioural
+ *  signal (rapid movement, layering, structuring, unattributed
+ *  counterparties…) is intentionally weighted as a weak "capped-placeholder"
+ *  in combine() — see BEHAVIOURAL_SOURCE's note — so several of them firing
+ *  together previously still left the overall score reading LOW even when
+ *  detectTypologies() had independently labelled one of them HIGH severity
+ *  (e.g. "Layering" with 11+ outbound counterparties). That contradiction —
+ *  a HIGH-severity badge next to a LOW risk score — is confusing and looks
+ *  like a bug to anyone reviewing a case, so the overall score (and the
+ *  categories that typology maps to) are floored to match the severity
+ *  band it was already given, the same way a sanctioned/mixer hit floors
+ *  the score regardless of what the log-odds math alone would produce.
+ *  Matches riskBand()'s own HIGH/CRITICAL thresholds (format.ts) so the
+ *  floored score and the resulting band are consistent by construction. */
+const HIGH_TYPOLOGY_SCORE_FLOOR = 65;
+const CRITICAL_TYPOLOGY_SCORE_FLOOR = 85;
+
+/** Typology ids whose severity floors the score. "cashout" (Exchange
+ *  Cash-Out) is deliberately EXCLUDED even though detectTypologies() marks
+ *  it HIGH severity: it's HIGH because it hands investigators a lawful
+ *  disclosure route, not because the underlying behaviour is itself risky
+ *  — a wallet transacting directly with a regulated exchange is normal and
+ *  must not floor its own risk score up just for being attributable. */
+const RISK_FLOOR_TYPOLOGY_IDS = new Set([
+  "mixer",
+  "bridge",
+  "rapid",
+  "layering",
+  "structuring",
+  "velocity",
+  "dormancy",
+]);
+
+/** Categories a floor-eligible typology id's own severity should also raise,
+ *  mirroring signalCategories()' mapping for the matching signal ids so the
+ *  "Risk Categories" panel doesn't contradict the now-floored overall score. */
+function typologyFloorCategories(id: string): string[] {
+  switch (id) {
+    case "mixer":
+      return ["Laundering Risk", "Entity Risk"];
+    case "bridge":
+      return ["Cross-Chain Risk", "Laundering Risk"];
+    case "rapid":
+    case "layering":
+      return ["Behavioural Risk", "Laundering Risk"];
+    case "structuring":
+      return ["Behavioural Risk", "Transaction Risk"];
+    case "velocity":
+      return ["Behavioural Risk"];
+    case "dormancy":
+      return ["Transaction Risk"];
+    default:
+      return [];
+  }
+}
+
+/** Sanctioned-entity and mixer contact, from the CURATED registry only
+ *  (OFAC SDN list / known mixer addresses) — independent of chain and
+ *  independent of whatever PublicAML's own dataset does or doesn't flag.
+ *
+ * Why this can't be left to PublicAML alone: on the chains where PublicAML
+ * IS the score of record (usesPublicAmlScore()), its own score used to be
+ * treated as the WHOLE risk picture, with detectTypologies()'s sanctioned/
+ * mixer checks (and everything else) discarded outright. That's fine when
+ * PublicAML's own cluster graph happens to also cover the flagged address —
+ * but when it doesn't, a wallet that genuinely touched an OFAC-sanctioned
+ * or known-mixer address could show a falsely low score (e.g. "5/100, LOW")
+ * with zero mention of the hit anywhere, because nothing else was checking.
+ * A sanctions-list or mixer-registry match is a hard, authoritative fact —
+ * not a soft heuristic like structuring or velocity — so it's always
+ * checked and always shown, regardless of which chain or scoring path is
+ * active for this wallet.
+ */
+function hardRegistryHits(cps: Counterparty[]): {
+  sanctioned: Counterparty[];
+  illicit: Counterparty[];
+  mixer: Counterparty | undefined;
+} {
+  // Only REAL sanctions designations get the OFAC wording and the 90 floor.
+  // Previously any threat label (scam, fraud, darknet, ransomware) was lumped
+  // in here and reported as an OFAC SDN hit, which is factually wrong.
+  const sanctioned = cps.filter((c) => isRealSanction(c.known));
+  // Scam / fraud / darknet / ransomware labels: a high-risk counterparty
+  // signal with its own accurate wording, no sanctions claim and no floor.
+  const illicit = cps.filter((c) => !isRealSanction(c.known) && isIllicitThreat(c.known));
+  const mixer = cps.find((c) => c.known?.role === "mixer");
+  return { sanctioned, illicit, mixer };
+}
+
+/** A genuine sanctions designation (OFAC SDN / terror-financing), not just any threat label. */
+function isRealSanction(k: KnownAddress | undefined): boolean {
+  if (!k) return false;
+  const t = threatOf(k);
+  return t === "sanctioned" || t === "terror" || k.type === "Sanctioned";
+}
+
+/** Threat-labelled (scam/fraud/darknet/ransomware) but not sanctioned and not a mixer. */
+function isIllicitThreat(k: KnownAddress | undefined): boolean {
+  const t = threatOf(k);
+  return !!t && t !== "mixer" && t !== "sanctioned" && t !== "terror";
+}
+
+/** Accurate wording for a non-sanctions threat label. */
+function illicitLabelText(c: Counterparty): string {
+  return `Exposure to an address labelled ${c.known?.type ?? "illicit"} by ${c.known?.source ?? "a public label dataset"}`;
+}
+
+/** Builds the typology list directly from PublicAML's own `aml_score`
+ *  decomposition for chains where PublicAML is the score of record — this
+ *  replaces the heuristic detectTypologies() output for those chains rather
+ *  than adding to it, so what's shown as evidence is PublicAML's own
+ *  reasoning, not a re-derivation of it. The one exception is
+ *  hardRegistryHits() below: a sanctioned/mixer match from the curated
+ *  registry is always added on top, since it's a hard fact PublicAML's own
+ *  dataset might simply not have coverage for. */
+function publicAmlTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[] {
+  const out: Typology[] = [];
+  const score = Math.round(p.amlScore ?? 0);
+  const b = p.amlScoreBreakdown;
+
+  out.push({
+    id: "publicaml-score",
+    name: "AML Risk Score",
+    confidence: score,
+    severity: band(score),
+    evidence: `Live attribution dataset rates this wallet ${score}/100${p.amlCategoryName ? ` — ${p.amlCategoryName}` : ""}`,
+    detail:
+      "This wallet's risk score is taken directly from the live attribution dataset for this chain, not recomputed from this app's own counterparty signals.",
+    evidenceBasis: [
+      {
+        signalId: "publicaml-score",
+        reason: `Live AML score ${score}/100`,
+        fatfCategory: fatfLabel("source-of-funds"),
+        source: weightSourceLabel(PUBLICAML_SOURCE),
+        points: score,
+      },
+    ],
+  });
+
+  for (const s of b?.propagatedSources ?? []) {
+    if (!s.category && !s.source) continue;
+    const sub = Math.round(s.score ?? 0);
+    out.push({
+      id: `publicaml-exposure-${s.category ?? "source"}-${s.source ?? "unknown"}`,
+      name: `Cluster Exposure — ${s.category ?? "Unclassified"}`,
+      confidence: sub,
+      severity: band(sub),
+      evidence: `${s.source ?? "Unknown source"}${s.hops !== undefined ? ` at ${s.hops} hop(s)` : ""}`,
+      detail: `Propagated exposure to a ${s.category ?? "flagged"} entity via the live attribution dataset's cluster graph.`,
+      evidenceBasis: [
+        {
+          signalId: "publicaml-propagated",
+          reason: `${s.source ?? "Flagged entity"} (${s.category ?? "uncategorized"})`,
+          fatfCategory: fatfLabel("source-of-funds"),
+          source: weightSourceLabel(PUBLICAML_SOURCE),
+          points: sub,
+        },
+      ],
+    });
+  }
+
+  // Curated-registry sanctioned/mixer hits — always checked, never left to
+  // PublicAML's own coverage alone. See hardRegistryHits() doc comment.
+  const { sanctioned, illicit, mixer } = hardRegistryHits(cps);
+  if (sanctioned.length) {
+    out.push({
+      id: "curated-sanctioned",
+      // Only real sanctions reach this branch now (see hardRegistryHits).
+      name: `Sanctioned Entity Exposure`,
+      confidence: SANCTIONED_SCORE_FLOOR,
+      severity: "CRITICAL",
+      evidence: `Direct transfers with ${sanctioned.map((c) => c.known?.name).slice(0, 3).join(", ")}`,
+      detail: `This wallet transacted directly with an address on a sanctions list (${[
+        ...new Set(sanctioned.map((c) => c.known?.source ?? "sanctions dataset")),
+      ]
+        .slice(0, 3)
+        .join("; ")}), independent of the live attribution dataset's own coverage.`,
+      evidenceBasis: [
+        {
+          signalId: "curated-sanctioned",
+          reason: `Sanctioned contact: ${sanctioned[0]!.known!.name}`,
+          fatfCategory: fatfLabel("source-of-funds"),
+          source: weightSourceLabel(SANCTIONED_SOURCE),
+          points: SANCTIONED_SCORE_FLOOR,
+        },
+      ],
+    });
+  }
+  // Scam / fraud / darknet / ransomware labels: reported with their own
+  // wording and source, as a high-risk counterparty — never as OFAC, and no
+  // score floor (the counterparty's own risk drives the local score).
+  if (illicit.length) {
+    const top = Math.max(...illicit.map((c) => c.risk));
+    out.push({
+      id: "illicit-exposure",
+      name: "Illicit-Labelled Counterparty Exposure",
+      confidence: top,
+      severity: band(top),
+      evidence: illicit
+        .slice(0, 3)
+        .map((c) => `${illicitLabelText(c)} (${c.known?.name})`)
+        .join("; "),
+      detail:
+        "This wallet transacted directly with an address a public label source classifies as scam/fraud, darknet or ransomware. This is a label-based counterparty-risk signal, not a sanctions designation.",
+      evidenceBasis: [
+        {
+          signalId: "illicit-exposure",
+          reason: illicitLabelText(illicit[0]!),
+          fatfCategory: fatfLabel("sender-recipient-profile"),
+          source: weightSourceLabel(COUNTERPARTY_SOURCE),
+          points: top,
+        },
+      ],
+    });
+  }
+  if (mixer) {
+    out.push({
+      id: "curated-mixer",
+      name: "Mixer Interaction",
+      confidence: MIXER_SCORE_FLOOR,
+      severity: "CRITICAL",
+      evidence: `Transfer(s) with ${mixer.known?.name}`,
+      detail:
+        "Value moved to or from a known anonymity/mixing service, independent of the live attribution dataset's own coverage.",
+      evidenceBasis: [
+        {
+          signalId: "curated-mixer",
+          reason: `Mixer / anonymising service contact: ${mixer.known?.name}`,
+          fatfCategory: fatfLabel("technological-anonymity"),
+          source: weightSourceLabel(MIXER_SOURCE),
+          points: MIXER_SCORE_FLOOR,
+        },
+      ],
+    });
+  }
+
+  return out;
+}
 
 /* ------------------------------------------------------------------ */
 /* Typologies                                                            */
@@ -235,6 +530,10 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
       ),
     );
   }
+
+  // Note: for Bitcoin/Ethereum/BNB Chain/Tron with a PublicAML score
+  // available, this whole function is bypassed in favor of
+  // publicAmlTypologies() — see usesPublicAmlScore() at the call site.
 
   const bridges = cps.filter((c) => c.known?.role === "bridge");
   if (bridges.length) {
@@ -289,8 +588,11 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
     );
   }
 
-  // Structuring: repeated similar-sized transfers under $10k
-  const small = outgoing.filter((t) => usdOf(t, p) > 0 && usdOf(t, p) < 10_000);
+  // Structuring: repeated similar-sized transfers under $10k. Restricted to
+  // priced transfers only — an unpriced token transfer silently reads as
+  // usdOf()===0 and must not be excluded-as-if-small nor counted at all,
+  // since we genuinely don't know its value.
+  const small = outgoing.filter((t) => hasKnownPrice(t, p) && usdOf(t, p) > 0 && usdOf(t, p) < 10_000);
   if (small.length >= 6) {
     out.push(
       makeTypology(
@@ -348,7 +650,10 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
     }
   }
 
-  const vasps = cps.filter((c) => c.known?.role === "hot" || c.known?.role === "deposit");
+  // Only servable custodial exchanges count — a bridge/contract/threat label
+  // that a source mis-roled as "hot" must not produce a cash-out typology or
+  // imply a lawful disclosure route.
+  const vasps = cps.filter((c) => isServableEntity(c.known));
   if (vasps.length) {
     out.push(
       makeTypology(
@@ -367,7 +672,8 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
   // Threat-ecosystem exposure (OFAC SDN, ransomware, darknet, terror financing, fraud)
   const threats = new Map<ThreatCategory, Counterparty[]>();
   for (const c of cps) {
-    const t = threatOf(c.known);
+    // type "Sanctioned" with a non-sanctioned role still counts as a sanction.
+    const t = threatOf(c.known) ?? (c.known?.type === "Sanctioned" ? "sanctioned" : null);
     if (!t || t === "mixer") continue;
     const list = threats.get(t) ?? [];
     list.push(c);
@@ -375,18 +681,26 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
   }
   for (const [cat, list] of threats) {
     const value = list.reduce((s, c) => s + c.usd, 0);
+    // Only real sanctions designations are described as OFAC SDN hits;
+    // scam/fraud/darknet/ransomware labels are described by their actual
+    // label and source, and scored as a counterparty-risk heuristic.
+    const isSanction = cat === "sanctioned" || cat === "terror";
     out.push(
       makeTypology(
         `threat-${cat}`,
         THREAT_LABEL[cat],
-        "CRITICAL",
+        isSanction ? "CRITICAL" : "HIGH",
         `Direct transfers with ${list
           .map((c) => c.known!.name)
           .slice(0, 3)
           .join(", ")} totalling ${fmtUsd(value)}`,
-        "The subject wallet transacted directly with an address listed on the OFAC SDN publication for this ecosystem.",
+        isSanction
+          ? `The subject wallet transacted directly with an address on a sanctions list (${list[0]!.known?.source ?? "sanctions dataset"}).`
+          : `${illicitLabelText(list[0]!)}. This is a label-based counterparty-risk signal, not a sanctions designation.`,
         [
-          newSignal(`threat-${cat}`, `${THREAT_LABEL[cat]} contact`, "source-of-funds", SANCTIONED_SOURCE, true),
+          isSanction
+            ? newSignal(`threat-${cat}`, `${THREAT_LABEL[cat]} contact`, "source-of-funds", SANCTIONED_SOURCE, true)
+            : newSignal(`threat-${cat}`, illicitLabelText(list[0]!), "sender-recipient-profile", COUNTERPARTY_SOURCE, true),
         ],
       ),
     );
@@ -395,12 +709,17 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
   // Peel chain: repeated outbound pairs where a large remainder returns to a fresh wallet
   let peel = 0;
   for (const o of outgoing) {
+    if (!hasKnownPrice(o, p)) continue;
     const u = usdOf(o, p);
     if (u <= 0) continue;
     const sibling = outgoing.find(
-      (x) => x !== o && Math.abs(x.ts - o.ts) <= 600 && usdOf(x, p) > u * 4,
+      (x) => x !== o && hasKnownPrice(x, p) && Math.abs(x.ts - o.ts) <= 600 && usdOf(x, p) > u * 4,
     );
-    if (sibling && !lookupKnown(sibling.to, p.chain)) peel += 1;
+    // resolveKnown (not lookupKnown) so this also checks the Bitcoin cluster
+    // fallback and PublicAML's own entity tags, not just the static curated
+    // registry — otherwise a "fresh wallet" that's actually attributed via
+    // clustering/PublicAML gets wrongly counted toward the peel-chain signal.
+    if (sibling && !resolveKnown(sibling.to, p)) peel += 1;
   }
   if (peel >= 3) {
     out.push(
@@ -492,20 +811,155 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
 /* Risk                                                                  */
 /* ------------------------------------------------------------------ */
 
-function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typology[]) {
+/** Neutral placeholder for a category PublicAML's breakdown has no signal
+ *  for — never fabricated from this app's own heuristics once PublicAML is
+ *  the score of record, per the deliberate architecture split below. */
+const PUBLICAML_CATEGORY_UNASSESSED = 0;
+
+function scoreRiskFromPublicAml(p: LiveWalletPayload, cps: Counterparty[]) {
+  let score = Math.max(0, Math.min(100, Math.round(p.amlScore ?? 0)));
+  const b = p.amlScoreBreakdown;
+
+  const factors: RiskFactor[] = [
+    {
+      points: score,
+      reason: `Live AML score: ${score}/100${p.amlCategoryName ? ` (${p.amlCategoryName})` : ""}`,
+      category: "Entity Risk",
+      source: weightSourceLabel(PUBLICAML_SOURCE),
+      fatfCategory: fatfLabel("source-of-funds"),
+    },
+  ];
+
+  // Curated-registry sanctioned/mixer hits floor the score, on top of
+  // whatever the live AML score said — see hardRegistryHits() doc comment
+  // for why this can't be left to PublicAML's own coverage alone. A floor
+  // rather than a blended recombination: predictable, and consistent with
+  // the CRITICAL severity these same two things already get everywhere
+  // else in the app (detectTypologies(), for the chains PublicAML doesn't
+  // cover) instead of inventing a new number to defend.
+  const { sanctioned, mixer } = hardRegistryHits(cps);
+  if (sanctioned.length) {
+    factors.push({
+      points: SANCTIONED_SCORE_FLOOR,
+      reason: `Sanctioned contact: ${sanctioned[0]!.known!.name}`,
+      category: "Entity Risk",
+      source: weightSourceLabel(SANCTIONED_SOURCE),
+      fatfCategory: fatfLabel("source-of-funds"),
+    });
+    score = Math.max(score, SANCTIONED_SCORE_FLOOR);
+  } else if (mixer) {
+    factors.push({
+      points: MIXER_SCORE_FLOOR,
+      reason: `Mixer / anonymising service contact: ${mixer.known?.name}`,
+      category: "Laundering Risk",
+      source: weightSourceLabel(MIXER_SOURCE),
+      fatfCategory: fatfLabel("technological-anonymity"),
+    });
+    score = Math.max(score, MIXER_SCORE_FLOOR);
+  }
+  if (b?.directExposure !== undefined) {
+    factors.push({
+      points: Math.round(b.directExposure),
+      reason: `Direct exposure: ${Math.round(b.directExposure)}/100`,
+      category: "Entity Risk",
+      source: weightSourceLabel(PUBLICAML_SOURCE),
+      fatfCategory: fatfLabel("source-of-funds"),
+    });
+  }
+  if (b?.indirectExposure !== undefined) {
+    factors.push({
+      points: Math.round(b.indirectExposure),
+      reason: `Indirect (propagated) exposure: ${Math.round(b.indirectExposure)}/100`,
+      category: "Counterparty Risk",
+      source: weightSourceLabel(PUBLICAML_SOURCE),
+      fatfCategory: fatfLabel("source-of-funds"),
+    });
+  }
+  for (const s of b?.propagatedSources ?? []) {
+    if (s.score === undefined) continue;
+    const cat = (s.category ?? "").toLowerCase();
+    const isCrossChain = cat.includes("bridge") || cat.includes("swap") || cat.includes("cross");
+    factors.push({
+      points: Math.round(s.score),
+      reason: `${s.source ?? "Flagged entity"} (${s.category ?? "uncategorized"})${s.hops !== undefined ? ` — ${s.hops} hop(s)` : ""}`,
+      category: isCrossChain ? "Cross-Chain Risk" : "Laundering Risk",
+      source: weightSourceLabel(PUBLICAML_SOURCE),
+      fatfCategory: fatfLabel(isCrossChain ? "transaction-patterns" : "technological-anonymity"),
+    });
+  }
+
+  const catScore = (name: string) => {
+    const relevant = factors.filter((f) => f.category === name);
+    return relevant.length ? Math.max(...relevant.map((f) => f.points)) : PUBLICAML_CATEGORY_UNASSESSED;
+  };
+
+  return {
+    score,
+    band: band(score),
+    categories: [
+      { name: "Transaction Risk", score: PUBLICAML_CATEGORY_UNASSESSED },
+      { name: "Entity Risk", score: catScore("Entity Risk") },
+      { name: "Behavioural Risk", score: PUBLICAML_CATEGORY_UNASSESSED },
+      { name: "Network Risk", score: PUBLICAML_CATEGORY_UNASSESSED },
+      { name: "Counterparty Risk", score: catScore("Counterparty Risk") },
+      { name: "Laundering Risk", score: catScore("Laundering Risk") },
+      { name: "Cross-Chain Risk", score: catScore("Cross-Chain Risk") },
+    ],
+    factors: factors.sort((a, b2) => b2.points - a.points),
+  };
+}
+
+function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typology[], localTypologies: Typology[] = typologies) {
+  if (!usesPublicAmlScore(p)) return scoreRiskLocal(p, cps, typologies);
+  // PublicAML's score is the score of record, but on its own it leaves
+  // transaction/behavioural/network risk unassessed (shown as 0) and ignores
+  // patterns this app detects locally (layering, peel chains, rapid
+  // movement, structuring…). Blend: overall = the higher of the two, each
+  // category = the higher of the two, and every contributing factor listed.
+  // `localTypologies` is caller-supplied — the SAME de-duplicated local
+  // typology list already shown in the UI — rather than an independent
+  // detectTypologies() re-run here, so the score floor below can never
+  // disagree with which typology badges are actually on screen.
+  const aml = scoreRiskFromPublicAml(p, cps);
+  const local = scoreRiskLocal(p, cps, localTypologies);
+  const score = Math.max(aml.score, local.score);
+  const categories = aml.categories.map((c) => ({
+    name: c.name,
+    score: Math.max(c.score, local.categories.find((l) => l.name === c.name)?.score ?? 0),
+  }));
+  const seen = new Set(aml.factors.map((f) => f.reason));
+  const factors = [
+    ...aml.factors,
+    ...local.factors.filter((f) => !seen.has(f.reason) && !/no adverse indicators/i.test(f.reason)),
+  ].sort((a, b) => b.points - a.points);
+  return { score, band: band(score), categories, factors };
+}
+
+function scoreRiskLocal(p: LiveWalletPayload, cps: Counterparty[], typologies: Typology[]) {
+
   const signals: Signal[] = [];
 
-  const sanctioned = cps.filter((c) => {
-    const t = threatOf(c.known);
-    return !!t && t !== "mixer";
-  });
+  // Real sanctions get the OFAC-cited signal; scam/fraud/darknet/ransomware
+  // labels get a separate counterparty-risk signal with accurate wording.
+  const { sanctioned, illicit } = hardRegistryHits(cps);
   if (sanctioned.length) {
     signals.push(
       newSignal(
         "sanctioned",
-        `Sanctioned / threat-ecosystem exposure (${sanctioned[0]!.known!.name})`,
+        `Sanctioned entity exposure (${sanctioned[0]!.known!.name})`,
         "source-of-funds",
         SANCTIONED_SOURCE,
+        true,
+      ),
+    );
+  }
+  if (illicit.length) {
+    signals.push(
+      newSignal(
+        "illicit",
+        `${illicitLabelText(illicit[0]!)} (${illicit[0]!.known!.name})`,
+        "sender-recipient-profile",
+        COUNTERPARTY_SOURCE,
         true,
       ),
     );
@@ -530,6 +984,10 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
       newSignal("bridge", "Cross-chain bridge exposure", "transaction-patterns", BRIDGE_SOURCE, true),
     );
   }
+
+  // Note: PublicAML's aml_score is not folded in here as a signal — for the
+  // chains it covers, scoreRiskFromPublicAml() above returns before this
+  // point runs at all, using PublicAML's score directly instead.
 
   const unattributed = cps.filter((c) => !c.known).length;
   if (unattributed >= 5) {
@@ -566,7 +1024,8 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
   }
 
   const largest = cps[0]?.usd ?? 0;
-  if (largest > 100_000) {
+  // Threshold is user-configurable (Settings) instead of a hard-coded $100k.
+  if (largest > getLargeTransferThreshold()) {
     signals.push(
       newSignal(
         "large",
@@ -591,11 +1050,9 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
     );
   }
 
-  if (!signals.length) {
-    signals.push(
-      newSignal("none", "No adverse indicators detected", "transaction-patterns", BEHAVIOURAL_SOURCE, true),
-    );
-  }
+  // No placeholder "No adverse indicators detected" signal: it was a
+  // triggered provisional signal that inflated the score and appeared as a
+  // risk factor on clean wallets.
 
   const scored = combine(signals);
   const factors: RiskFactor[] = scored.contributions
@@ -608,17 +1065,53 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
       fatfCategory: fatfLabel(c.signal.fatfCategory),
     }));
 
-  const score = Math.max(6, Math.min(99, scored.score));
+  // No adverse signal at all → 0 (the combine() prior alone is not evidence).
+  // The old Math.max(6, …) floor is removed for the same reason.
+  let score = signals.some((s) => s.triggered) ? Math.min(99, scored.score) : 0;
+
+  // A typology whose own severity is HIGH/CRITICAL floors the overall score
+  // (and the categories it maps to) the same way a sanctioned/mixer hit
+  // does elsewhere in this file — see HIGH_TYPOLOGY_SCORE_FLOOR's doc
+  // comment for why the log-odds math alone can't be left to contradict a
+  // severity label this app already showed the investigator.
+  let floorCategories: string[] = [];
+  let floorReason: string | null = null;
+  for (const t of typologies) {
+    if (!RISK_FLOOR_TYPOLOGY_IDS.has(t.id)) continue;
+    const floor =
+      t.severity === "CRITICAL"
+        ? CRITICAL_TYPOLOGY_SCORE_FLOOR
+        : t.severity === "HIGH"
+          ? HIGH_TYPOLOGY_SCORE_FLOOR
+          : undefined;
+    if (floor === undefined || floor <= score) continue;
+    score = floor;
+    floorCategories = typologyFloorCategories(t.id);
+    floorReason = `${t.name} (${t.severity} severity pattern) — score floored to match`;
+  }
+  if (floorReason) {
+    factors.unshift({
+      points: score,
+      reason: floorReason,
+      category: floorCategories[0] ?? "Behavioural Risk",
+      source: "Severity floor (same policy this app applies to sanctioned/mixer hits)",
+      fatfCategory: fatfLabel("transaction-patterns"),
+    });
+  }
 
   // Category scores use the same log-odds treatment as the overall score: each
   // category is scored from the evidence signals assigned to it, starting from
   // the shared prior. No category carries an unexplained fixed floor, and a
   // counterparty simply being known (e.g. a KYC'd exchange) is not evidence of
-  // risk on its own — only its own adverse profile is.
-  const cat = (name: string) => ({
-    name,
-    score: combine(signals.filter((s) => signalCategories(s).includes(name))).score,
-  });
+  // risk on its own — only its own adverse profile is. The exception is a
+  // category a severity floor above just raised the overall score for, which
+  // is floored to the same value so the categories panel doesn't contradict it.
+  // A category with no mapped signal scores 0, not the combine() prior (15).
+  const cat = (name: string) => {
+    const mapped = signals.filter((s) => s.triggered && signalCategories(s).includes(name));
+    const base = mapped.length ? combine(mapped).score : 0;
+    return { name, score: floorCategories.includes(name) ? Math.max(base, score) : base };
+  };
 
   return {
     score,
@@ -643,6 +1136,8 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
 function signalCategories(s: Signal): string[] {
   switch (s.id) {
     case "sanctioned":
+      return ["Entity Risk", "Counterparty Risk"];
+    case "illicit":
       return ["Entity Risk", "Counterparty Risk"];
     case "high-risk":
       return ["Entity Risk", "Counterparty Risk"];
@@ -718,14 +1213,44 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   const chain = p.chain as Chain;
   const me = p.address.toLowerCase();
   const cps = aggregate(p);
-  const typologies = detectTypologies(p, cps);
-  const riskProfile = scoreRisk(p, cps, typologies);
+  // `localTypologies` is the exact set of locally-detected patterns (rapid,
+  // layering, structuring…) that survive de-dup against PublicAML's own
+  // typologies and actually appear in `typologies` below — captured here so
+  // scoreRisk() can score against THIS list instead of independently
+  // re-running detectTypologies() itself. Two separately-computed "local
+  // typologies" lists could drift apart if this de-dup filter ever changes
+  // (a typology badge shown on screen no longer matching why the score was
+  // floored for it) — the exact contradiction shape already fixed once for
+  // graph-node identity, so there's only one computation of this list now.
+  let localTypologies: Typology[];
+  let typologies: Typology[];
+  if (usesPublicAmlScore(p)) {
+    // PublicAML's exposure typologies plus this app's own behavioural
+    // detectors (layering, peel chain, rapid movement…), de-duplicated.
+    const aml = publicAmlTypologies(p, cps);
+    const names = new Set(aml.map((t) => t.name.toLowerCase()));
+    const ids = new Set(aml.map((t) => t.id));
+    const local = detectTypologies(p, cps).filter(
+      (t) =>
+        !names.has(t.name.toLowerCase()) &&
+        !ids.has(t.id) &&
+        !(t.id === "mixer" && ids.has("curated-mixer")) &&
+        // illicit-exposure already covers the non-sanctions threat labels.
+        !(ids.has("illicit-exposure") && /^threat-(fraud|darknet|ransomware)$/.test(t.id)),
+    );
+    localTypologies = local;
+    typologies = [...aml, ...local];
+  } else {
+    localTypologies = detectTypologies(p, cps);
+    typologies = localTypologies;
+  }
+  const riskProfile = scoreRisk(p, cps, typologies, localTypologies);
 
   /* ---- transactions ---- */
   const transactions: Transaction[] = p.transfers.map((t, i) => {
     const outbound = t.from.toLowerCase() === me;
     const other = outbound ? t.to : t.from;
-    const known = lookupKnown(other, chain);
+    const known = resolveKnown(other, p);
     return {
       id: `${o.caseId}-tx-${i}`,
       hash: t.hash,
@@ -741,9 +1266,17 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       usd: Math.round(usdOf(t, p)),
       block: t.block,
       chain,
-      risk: known?.risk ?? 52,
+      risk: known?.risk ?? 0, // unattributed = 0, not an arbitrary 52
       entity: known?.name ?? "Unattributed Cluster",
-      vasp: known && (known.role === "hot" || known.role === "deposit") ? known.name : null,
+      vasp: isServableEntity(known) ? known!.name : null,
+      // Carry the full resolved identity (curated registry, Bitcoin cluster
+      // fallback, or PublicAML live tag — whichever resolveKnown() found)
+      // so Entity Intelligence can build entity profiles straight from
+      // these transactions rather than re-resolving with a narrower lookup.
+      entityId: known?.entityId ?? null,
+      entityType: known?.type ?? null,
+      entityKyc: known?.kyc ?? null,
+      entityRole: known?.role ?? null,
     };
   });
 
@@ -798,6 +1331,64 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   const SERVICE_ROLES = ["hot", "deposit", "bridge", "swap", "otc"];
   let nextNodeId = 2;
   const nodeForAddr = new Map<string, string>();
+  // Every address already drawn as its own graph node, hop-1 included —
+  // declared here (rather than only once deeper trace nodes are processed)
+  // so ensureVaspLeafNode below can also dedupe against hop-1 nodes.
+  const seenGraph = new Set<string>([me, ...hop1.map((c) => c.address.toLowerCase())]);
+
+  // Gives a VASP/service candidate its own terminal node + edge on the
+  // rendered graph, or returns its existing node id if it's already drawn
+  // (e.g. it's one of the top-12 hop-1 counterparties). Without this, a
+  // candidate discovered only through vaspCandidates (a hop-1 exchange
+  // ranked 13th+ by value, or any exchange found as a counterparty of a
+  // deeper trace node) could win "Nearest VASP" and drive the whole
+  // attribution narrative while never appearing on the Fund Flow graph or
+  // the Entities tab — both of which read straight off `nodes` — which
+  // looked like the graph had simply missed the investigation's own
+  // headline finding. Only SERVICE_ROLES-filtered counterparties ever reach
+  // this, so it adds at most a handful of extra leaf nodes per trace, never
+  // a full counterparty dump.
+  function ensureVaspLeafNode(
+    address: string,
+    known: KnownAddress,
+    hops: number,
+    parentNodeId: string | null,
+    edge: { amount: number; asset: string; usd: number; txCount: number; lastTs: number },
+  ): string {
+    const key = address.toLowerCase();
+    const existing = nodeForAddr.get(key) ?? idFor.get(key);
+    if (existing) return existing;
+    seenGraph.add(key);
+    const leafId = `n${hops}_${nextNodeId++}`;
+    idFor.set(key, leafId);
+    nodeForAddr.set(key, leafId);
+    const sameDepthLeafCount = nodes.filter((gn) => gn.x === 80 + hops * 320).length;
+    nodes.push({
+      id: leafId,
+      label: known.name.toUpperCase(),
+      sub: short(address),
+      address,
+      kind: kindOf(known),
+      chain,
+      risk: known.risk,
+      x: 80 + hops * 320,
+      y: 80 + sameDepthLeafCount * 90,
+    });
+    if (parentNodeId) {
+      edges.push({
+        id: `e_${leafId}`,
+        from: parentNodeId,
+        to: leafId,
+        amount: Number(edge.amount.toFixed(4)),
+        asset: edge.asset,
+        usd: Math.round(edge.usd),
+        txCount: edge.txCount,
+        timestamp: iso(edge.lastTs),
+        risk: known.risk,
+      });
+    }
+    return leafId;
+  }
 
   // Map trace nodes by depth for layout and candidate discovery.
   const traceNodesByDepth = new Map<number, LiveTrace["nodes"]>();
@@ -816,16 +1407,55 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   let vaspHops = 0;
   let vaspDirect: Attribution["directDeposit"] = "NO";
   let vaspUsd = 0;
-  const totalOut = cps.reduce((s, c) => s + c.outUsd, 0) || 1;
+  let vaspTxCount = 0;
+  // Graph-placement context per candidate address (node id / parent-via /
+  // known / usd / direct-deposit flag), recorded as each candidate is
+  // discovered. After ranking, the WINNING candidate is picked by the single
+  // canonical rule in canonicalNearestVasp (nearest.ts) — the same rule that
+  // drives wallet.vaspProximityHops — and this map is what lets the graph
+  // path/attribution/verdict be rebuilt from that same winner, instead of a
+  // second, separately-tracked "nearest hop, then highest USD" rule that
+  // could (and did) pick a different candidate than canonicalNearestVasp.
+  const candidateGraphInfo = new Map<
+    string,
+    {
+      nodeId: string | null;
+      via: string | null;
+      known: KnownAddress;
+      usd: number;
+      direct: Attribution["directDeposit"];
+      // Real transfer count and OUTBOUND USD on the edge into this candidate,
+      // so the attribution evidence uses observed figures (previously
+      // edgeTxCount defaulted to 1 and share used in+out USD).
+      txCount: number;
+      outUsd: number;
+    }
+  >();
+  const subjectOutTotal = cps.reduce((s, c) => s + c.outUsd, 0);
+  const totalOut = subjectOutTotal || 1;
 
-  function candidateFrom(counterparty: Counterparty, hops: number, via?: string): VaspCandidate {
+  function candidateFrom(counterparty: Counterparty, hops: number, via?: string, shareOverride?: number): VaspCandidate {
     const known = counterparty.known!;
-    const share = Math.min(100, Math.round((counterparty.usd / totalOut) * 100));
+    // `totalOut` sums only OUTBOUND value across the subject's counterparties
+    // (it's "traced outbound funds" per the field's own doc comment), so the
+    // numerator here must be outbound-only too — using the combined
+    // in+out `counterparty.usd` let a candidate that also sent money BACK to
+    // the subject inflate its "share" past what was actually traced
+    // outbound, sometimes past 100% before the clamp.
+    const share =
+      shareOverride !== undefined
+        ? Math.max(0, Math.min(100, Math.round(shareOverride)))
+        : subjectOutTotal > 0
+          ? Math.min(100, Math.round((counterparty.outUsd / subjectOutTotal) * 100))
+          : 0;
     const sourceConfidence = known.confidence === "high" ? 2 : known.confidence === "medium" ? 1 : 0;
     const outbound = counterparty.outUsd > 0;
     const directionBonus = outbound ? 1 : 0;
     const evidenceQuality = sourceConfidence + directionBonus + (counterparty.txCount > 1 ? 1 : 0);
-    const custodial = known.role === "hot" || known.role === "deposit";
+    // Servable only when this is a NAMED custodial exchange — never a
+    // contract, bridge, swap protocol or a descriptive pattern label such as
+    // "deposit → hub 0x…", none of which can be addressed a lawful request.
+    const custodial = isServableEntity(known);
     return {
       entityName: known.name,
       depositAddress: counterparty.address,
@@ -833,61 +1463,32 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       share,
       evidenceQuality,
       confidence: 0,
-      claim: hops === 1 && known.role === "deposit" ? "attributed_deposit" : "interacts_with",
+      claim: hops === 1 && known.role === "deposit" && outbound ? "attributed_deposit" : "interacts_with",
       direction: outbound ? "outbound" : "inbound",
       role: known.role,
       servable: outbound && custodial,
+      usd: counterparty.usd,
+      txCount: counterparty.txCount,
+      lastSeenTs: counterparty.lastTs,
     };
   }
 
+  /**
+   * Candidate confidence (0–100). Earlier this combined log-odds signals whose
+   * "servable" prior alone pushed every exchange to ~96%, so after the
+   * multi-hop cap every case read exactly 75%. It now depends on what actually
+   * distinguishes candidates:
+   *   - evidence quality: label strength + outbound direction + repeat transfers
+   *   - distance: each extra hop lowers confidence (funds could have diverged)
+   *   - value share: how much of the traced outflow reached this exchange
+   *   - servability: an inbound-only / non-custodial contact is context only
+   */
   function candidateConfidence(c: VaspCandidate): number {
-    const signals: Signal[] = [];
-    signals.push(
-      newSignal(
-        "vasp-proximity",
-        `${c.hops} hop${c.hops > 1 ? "s" : ""} from subject`,
-        "sender-recipient-profile",
-        { kind: "capped-placeholder", note: "Proximity heuristic; measured calibration pending." },
-        true,
-      ),
-    );
-    if (c.evidenceQuality >= 2) {
-      signals.push(
-        newSignal(
-          "vasp-evidence",
-          "Strong evidence quality (source + direction + repeats)",
-          "sender-recipient-profile",
-          { kind: "capped-placeholder", note: "Evidence-quality heuristic; measured calibration pending." },
-          true,
-        ),
-      );
-    }
-    if (c.share > 0) {
-      // Continuous value-share signal: the likelihood ratio grows with the share
-      // of traced value reaching this candidate, with no threshold cliff. Kept
-      // within provisional strength because the weight is not yet calibrated.
-      const shareSignal = newSignal(
-        "vasp-share",
-        `${c.share}% value concentration`,
-        "transaction-size",
-        { kind: "capped-placeholder", note: "Value-concentration heuristic (continuous); measured calibration pending." },
-        true,
-      );
-      shareSignal.lr = 1 + 0.6 * (Math.min(100, c.share) / 100);
-      signals.push(shareSignal);
-    }
-    if (c.servable) {
-      signals.push(
-        newSignal(
-          "vasp-servable",
-          "Outbound custodial deposit route",
-          "sender-recipient-profile",
-          { kind: "published-prior", citation: "Direct deposit to a custodial VASP", precision: 0.92, recall: 0.88 },
-          true,
-        ),
-      );
-    }
-    return combine(signals).score;
+    const base = 55 + 8 * Math.max(0, Math.min(4, c.evidenceQuality)); // 55 … 87
+    const hopFactor = Math.max(0.6, 1 - 0.08 * Math.max(0, c.hops - 1)); // 1.00, 0.92, 0.84 … 0.60
+    const shareFactor = 0.85 + 0.15 * (Math.min(100, Math.max(0, c.share)) / 100); // 0.85 … 1.00
+    const servableFactor = c.servable ? 1 : 0.45;
+    return Math.max(5, Math.min(97, Math.round(base * hopFactor * shareFactor * servableFactor)));
   }
 
   /** Merge duplicate discoveries of the same address (found via several branches). */
@@ -916,57 +1517,164 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   }
 
 
-  // Direct VASP contacts from the primary wallet.
-  const directVasp = hop1
+  // Direct VASP contacts from the primary wallet. Searches the FULL
+  // counterparty list, not just `hop1` (the top 12 by value used for the
+  // rendered graph) — a genuine hop-1 custodial deposit ranked 13th+ by
+  // USD is still real attribution evidence. It gets its own graph leaf via
+  // ensureVaspLeafNode below even when it falls outside `hop1`, so the
+  // fund-flow path and Entities tab always agree with whatever candidate
+  // actually wins "Nearest VASP".
+  const directVasp = cps
     .filter((c) => c.outUsd > 0 && (c.known?.role === "hot" || c.known?.role === "deposit"))
     .sort((a, b) => {
       const confidence = (x: Counterparty) => (x.known?.confidence === "high" ? 2 : 1);
       return confidence(b) - confidence(a) || b.outUsd - a.outUsd || b.txCount - a.txCount;
     })[0];
   if (directVasp) {
-    vaspNodeId = idFor.get(directVasp.address.toLowerCase()) ?? null;
-    vaspName = directVasp.known!.name;
-    vaspKnown = directVasp.known ?? null;
-    vaspAddress = directVasp.address;
-    vaspHops = 1;
-    vaspDirect = "YES";
-    vaspUsd = directVasp.usd;
+    const leafId = ensureVaspLeafNode(directVasp.address, directVasp.known!, 1, "n0", {
+      amount: directVasp.amount,
+      asset: directVasp.asset,
+      usd: directVasp.usd,
+      txCount: directVasp.txCount,
+      lastTs: directVasp.lastTs,
+    });
+    candidateGraphInfo.set(directVasp.address.toLowerCase(), {
+      nodeId: leafId,
+      via: null,
+      known: directVasp.known!,
+      usd: directVasp.usd,
+      direct: "YES",
+      txCount: directVasp.txCount,
+      outUsd: directVasp.outUsd,
+    });
     vaspCandidates.push(candidateFrom(directVasp, 1));
   }
 
   // Context-only contacts at hop 1: known services the subject touched that
   // cannot ground a request — inbound-only exchange contacts, bridges, swap
-  // routers and OTC desks.
+  // routers and OTC desks. Same reasoning as directVasp above: scans the
+  // full counterparty list, not just the graph's top-12 `hop1`.
   const already = new Set(vaspCandidates.map((c) => c.depositAddress.toLowerCase()));
-  for (const c of hop1) {
+  for (const c of cps) {
     if (!c.known || !SERVICE_ROLES.includes(c.known.role)) continue;
     if (already.has(c.address.toLowerCase())) continue;
     already.add(c.address.toLowerCase());
+    const leafId = ensureVaspLeafNode(c.address, c.known, 1, "n0", {
+      amount: c.amount,
+      asset: c.asset,
+      usd: c.usd,
+      txCount: c.txCount,
+      lastTs: c.lastTs,
+    });
+    candidateGraphInfo.set(c.address.toLowerCase(), {
+      nodeId: leafId,
+      via: null,
+      known: c.known,
+      usd: c.usd,
+      direct: c.outUsd > 0 ? "POSSIBLE" : "NO",
+      txCount: c.txCount,
+      outUsd: c.outUsd,
+    });
     vaspCandidates.push(candidateFrom(c, 1));
   }
 
   // Deeper trace nodes: create graph nodes at their real depth, wire edges to
-  // parent, and collect VASP candidates.
-  const seenGraph = new Set<string>([me, ...hop1.map((c) => c.address.toLowerCase())]);
+  // parent, and collect VASP candidates. (seenGraph itself is declared
+  // earlier, alongside ensureVaspLeafNode.)
+
+  // Share of the SUBJECT's traced outflow that followed each branch. For a
+  // candidate found deeper in the trace, its share is the fraction that
+  // reached its parent node times the fraction that node forwarded to it —
+  // previously the intermediary's own outflow was divided by the subject's
+  // total, which produced unrelated shares (and 100% when the subject had no
+  // priced outflow).
+  const traceByAddr = new Map(trace.nodes.map((tn) => [tn.address.toLowerCase(), tn]));
+  const subjectOut = cps.reduce((sum, c) => sum + c.outUsd, 0);
+  const outflowUsd = (pl: LiveWalletPayload) => {
+    const a = pl.address.toLowerCase();
+    return pl.transfers.filter((t) => t.from?.toLowerCase() === a).reduce((sum, t) => sum + usdOf(t, pl), 0);
+  };
+  const flowUsd = (pl: LiveWalletPayload, to: string) => {
+    const a = pl.address.toLowerCase();
+    const b = to.toLowerCase();
+    return pl.transfers
+      .filter((t) => t.from?.toLowerCase() === a && t.to?.toLowerCase() === b)
+      .reduce((sum, t) => sum + usdOf(t, pl), 0);
+  };
+  const branchMemo = new Map<string, number>();
+  const branchFraction = (tn: LiveTrace["nodes"][number], guard = 0): number => {
+    const key = tn.address.toLowerCase();
+    const cached = branchMemo.get(key);
+    if (cached !== undefined) return cached;
+    let f = 0;
+    const parent = tn.parent ? traceByAddr.get(tn.parent.toLowerCase()) : undefined;
+    if (!parent || tn.depth <= 1) {
+      f = subjectOut > 0 ? flowUsd(p, tn.address) / subjectOut : 0;
+    } else if (guard < 25) {
+      const po = outflowUsd(parent.payload);
+      f = po > 0 ? branchFraction(parent, guard + 1) * (flowUsd(parent.payload, tn.address) / po) : 0;
+    }
+    f = Math.max(0, Math.min(1, f));
+    branchMemo.set(key, f);
+    return f;
+  };
   for (const n of trace.nodes) {
     const addr = n.address.toLowerCase();
-    if (seenGraph.has(addr)) {
-      // Use this node to potentially improve candidate confidence / hops if it
-      // represents a deeper route to an already-seen service.
-      continue;
-    }
+    // A node already drawn at hop 1 (the subject's own counterparties) still
+    // has to contribute ITS downstream counterparties as candidates —
+    // previously it was skipped outright, so almost every hop-2 exchange was
+    // silently dropped. Only the graph node / edge / self-candidate creation
+    // is skipped for it.
+    const alreadyOnGraph = seenGraph.has(addr);
     seenGraph.add(addr);
 
     const parentId = n.parent ? nodeForAddr.get(n.parent.toLowerCase()) ?? idFor.get(n.parent.toLowerCase()) : undefined;
-    const nodeId = `n${n.depth}_${nextNodeId++}`;
-    idFor.set(addr, nodeId);
-    nodeForAddr.set(addr, nodeId);
+    const nodeId = alreadyOnGraph ? (idFor.get(addr) ?? `n${n.depth}_${nextNodeId++}`) : `n${n.depth}_${nextNodeId++}`;
+    if (!alreadyOnGraph) {
+      idFor.set(addr, nodeId);
+      nodeForAddr.set(addr, nodeId);
+    }
 
+    // This node's OWN identity — not one of its downstream counterparties'.
+    // fetchWallet(n.address) already self-enriched this address via
+    // PublicAML (or the curated registry), so n.payload.entityTags carries
+    // n's own tag when PublicAML recognizes it directly (e.g. a mixer or
+    // exchange contract reached mid-trace, not just the subject's direct
+    // counterparties).
+    const selfKnown = resolveKnown(n.address, n.payload);
     const payloadCps = aggregate(n.payload);
-    const known = payloadCps.find((c) => c.known && SERVICE_ROLES.includes(c.known.role));
-    const label = known ? known.known!.name.toUpperCase() : "UNATTRIBUTED";
-    const kind = known ? kindOf(known.known) : "unknown";
-    const risk = known ? known.risk : 52;
+    // An address can be drawn on the graph BEFORE its own identity is known
+    // — e.g. seen first as a plain counterparty of some other node (via
+    // `aggregate()`, which only sees entityTags merged in by that point),
+    // then reached later in the walk as its own trace node, where
+    // `resolveKnown(n.address, n.payload)` above can additionally see this
+    // wallet's OWN self-enrichment / the curated registry and successfully
+    // resolve it. When that happens the existing graph node is still stuck
+    // with its earlier "UNATTRIBUTED"/unknown label — the Fund Flow graph
+    // and Entities tab (which reads straight off graph node `kind`) then
+    // disagree with "Nearest VASP", which can win off this same address via
+    // vaspCandidates below. Upgrade the existing node in place so both
+    // agree, rather than only labeling nodes on their first appearance.
+    if (alreadyOnGraph && selfKnown) {
+      const existingId = nodeForAddr.get(addr) ?? idFor.get(addr);
+      const existing = existingId ? nodes.find((gn) => gn.id === existingId) : undefined;
+      if (existing && existing.kind === "unknown") {
+        existing.label = selfKnown.name.toUpperCase();
+        existing.kind = kindOf(selfKnown);
+        existing.risk = selfKnown.risk;
+        // The edge(s) already drawn into/out of this node captured its risk
+        // at creation time (still 0/UNATTRIBUTED then) — without this they'd
+        // keep showing a stale risk that visibly disagrees with the node's
+        // own just-upgraded value in the Fund Flow graph.
+        for (const e of edges) {
+          if (e.to === existing.id || e.from === existing.id) e.risk = Math.max(e.risk, selfKnown.risk);
+        }
+      }
+    }
+    if (!alreadyOnGraph) {
+    const label = selfKnown ? selfKnown.name.toUpperCase() : "UNATTRIBUTED";
+    const kind = selfKnown ? kindOf(selfKnown) : "unknown";
+    const risk = selfKnown ? selfKnown.risk : 0; // unattributed = 0, not 52
 
     // Place by discovered depth: x = 80 + depth * 320. y staggers by insertion.
     const sameDepthCount = [...nodes.values()].filter((gn) => gn.x === 80 + n.depth * 320).length;
@@ -983,35 +1691,129 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     });
 
     if (parentId) {
+      // The real transfers parent -> this node, read from this node's own
+      // history (every inbound transfer from the parent is in it). Earlier
+      // code hard-coded 0 amount / $0 / 0 tx for every edge past hop 1.
+      const parentLower = n.parent?.toLowerCase();
+      const edgeTx = parentLower
+        ? n.payload.transfers.filter(
+            (t) => t.from?.toLowerCase() === parentLower && t.to?.toLowerCase() === addr,
+          )
+        : [];
+      // Dominant asset by USD (fall back to count) so the label reads e.g. "12,400 USDT".
+      const byAsset = new Map<string, { amount: number; usd: number; n: number }>();
+      for (const t of edgeTx) {
+        const a = byAsset.get(t.asset) ?? { amount: 0, usd: 0, n: 0 };
+        a.amount += t.value;
+        a.usd += usdOf(t, n.payload);
+        a.n += 1;
+        byAsset.set(t.asset, a);
+      }
+      const main = [...byAsset.entries()].sort((a, b) => b[1].usd - a[1].usd || b[1].n - a[1].n)[0];
+      const edgeUsd = edgeTx.reduce((sum, t) => sum + usdOf(t, n.payload), 0);
+      const lastTs = edgeTx.reduce((m, t) => Math.max(m, t.ts), 0);
       edges.push({
         id: `e_${nodeId}`,
         from: parentId,
         to: nodeId,
-        amount: 0,
-        asset: p.asset,
-        usd: 0,
-        txCount: 0,
-        timestamp: iso(n.payload.transfers[0]?.ts ?? Math.floor(Date.now() / 1000)),
+        amount: main ? Math.round(main[1].amount * 1e6) / 1e6 : 0,
+        asset: main ? main[0] : n.payload.asset,
+        usd: Math.round(edgeUsd),
+        txCount: edgeTx.length,
+        timestamp: iso(lastTs || n.payload.transfers[0]?.ts || Math.floor(Date.now() / 1000)),
         risk,
       });
+    }
+    }
+
+    // If this node's OWN identity (selfKnown, above) resolves to a servable
+    // VASP contact — not just one of ITS downstream counterparties, handled
+    // in the payloadCps loop below — register it as a candidate too.
+    // Without this, a node the trace reaches and correctly labels on the
+    // graph (e.g. a mixer/exchange contract hit mid-trace via PublicAML
+    // self-enrichment) never surfaces as "nearest VASP" anywhere else in the
+    // case, which reads as a contradiction between the graph and the rest
+    // of the UI. Runs regardless of alreadyOnGraph (the node-creation gate
+    // above) — see the "upgrade the existing node in place" comment earlier
+    // in this loop iteration: a duplicate registration here for an address
+    // already validly discovered elsewhere is harmless, since
+    // dedupeCandidates() below merges same-address candidates by keeping
+    // the MINIMUM hop count, so this can only add a missing candidate, never
+    // regress a better one already found.
+    if (selfKnown && SERVICE_ROLES.includes(selfKnown.role)) {
+      const candidateNodeId = alreadyOnGraph ? (nodeForAddr.get(addr) ?? idFor.get(addr) ?? nodeId) : nodeId;
+      const parentLower = n.parent?.toLowerCase();
+      let selfTransfers = parentLower
+        ? n.payload.transfers.filter((t) => t.to?.toLowerCase() === addr && t.from?.toLowerCase() === parentLower)
+        : [];
+      if (selfTransfers.length === 0) {
+        selfTransfers = n.payload.transfers.filter((t) => t.to?.toLowerCase() === addr);
+      }
+      const selfUsd = selfTransfers.reduce((s, t) => s + usdOf(t, n.payload), 0);
+      const syntheticCp: Counterparty = {
+        address: n.address,
+        known: selfKnown,
+        label: selfKnown.name,
+        inUsd: 0,
+        outUsd: selfUsd,
+        usd: selfUsd,
+        txCount: selfTransfers.length || 1,
+        lastTs: selfTransfers[selfTransfers.length - 1]?.ts ?? 0,
+        asset: n.payload.asset,
+        amount: 0,
+        risk: selfKnown.risk,
+      };
+      const hops = n.depth;
+      if (!candidateGraphInfo.has(addr)) {
+        candidateGraphInfo.set(addr, {
+          nodeId: candidateNodeId,
+          via: parentId ?? null,
+          known: selfKnown,
+          usd: selfUsd,
+          direct: n.depth === 1 ? "YES" : "POSSIBLE",
+          txCount: selfTransfers.length, // real count, not the synthetic "|| 1"
+          outUsd: selfUsd,
+        });
+      }
+      vaspCandidates.push(candidateFrom(syntheticCp, hops, n.parent, branchFraction(n) * 100));
     }
 
     for (const c of payloadCps) {
       if (!c.known || !SERVICE_ROLES.includes(c.known.role)) continue;
-      const hops = n.depth;
-      const cand = candidateFrom(c, hops, n.parent);
+      // `c` is a counterparty OF trace node n, which sits n.depth hops from
+      // the subject — so c itself is one hop further out.
+      const hops = n.depth + 1;
+      const nodeOut = outflowUsd(n.payload);
+      const cand = candidateFrom(
+        c,
+        hops,
+        n.parent,
+        nodeOut > 0 ? branchFraction(n) * (c.outUsd / nodeOut) * 100 : 0,
+      );
       vaspCandidates.push(cand);
-
-      const custodial = c.known.role === "hot" || c.known.role === "deposit";
-      if (custodial && c.outUsd > 0 && (!vaspNodeId || vaspHops > hops || (vaspHops === hops && c.usd > vaspUsd))) {
-        vaspNodeId = nodeId;
-        vaspVia = parentId ?? null;
-        vaspName = c.known.name;
-        vaspKnown = c.known;
-        vaspAddress = c.address;
-        vaspHops = hops;
-        vaspDirect = n.depth === 1 ? "YES" : "POSSIBLE";
-        vaspUsd = c.usd;
+      const key = c.address.toLowerCase();
+      const leafId = ensureVaspLeafNode(c.address, c.known, hops, nodeId, {
+        amount: c.amount,
+        asset: c.asset,
+        usd: c.usd,
+        txCount: c.txCount,
+        lastTs: c.lastTs,
+      });
+      if (!candidateGraphInfo.has(key)) {
+        candidateGraphInfo.set(key, {
+          // Point at the candidate's own new leaf node (not the node that
+          // discovered it) so a winning candidate's graph path/"OPEN ENTITY
+          // INTELLIGENCE" link actually lands on the VASP itself.
+          nodeId: leafId,
+          via: nodeId,
+          known: c.known,
+          usd: c.usd,
+          // Never a direct deposit: at least one intermediary wallet sits
+          // between the subject and this counterparty.
+          direct: "POSSIBLE",
+          txCount: c.txCount,
+          outUsd: c.outUsd,
+        });
       }
     }
   }
@@ -1024,17 +1826,41 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
 
   // Canonical "nearest VASP": a servable custodial route wins over context-only
   // contacts; then fewest hops; then the higher scored confidence. Every screen
-  // reads this same definition.
-  const nearest = canonicalNearestVasp(rankedCandidates);
-
-  // Keep the attribution's hop count consistent with the canonical candidate list.
-  if (vaspAddress) {
-    const attributed = rankedCandidates.find(
-      (c) => c.depositAddress.toLowerCase() === vaspAddress.toLowerCase(),
-    );
-    if (attributed) vaspHops = attributed.hops;
+  // reads this same definition — the graph path, the attribution narrative,
+  // the investigation record and wallet.vaspProximityHops are ALL derived
+  // from this single winner below, rather than each tracking its own
+  // "nearest" independently (which previously let the graph/attribution path
+  // and wallet.vaspProximityHops disagree on which candidate — and therefore
+  // which hop count — was actually nearest).
+  // Only a servable custodial exchange can be the respondent VASP. A bridge /
+  // DEX / inbound-only contact (the fallback winner of canonicalNearestVasp
+  // when nothing servable exists) stays in the candidates list as context but
+  // no longer becomes "Primary respondent VASP" with status ATTRIBUTED.
+  const nearestAny = canonicalNearestVasp(rankedCandidates);
+  const nearest = nearestAny?.servable ? nearestAny : null;
+  if (nearest) {
+    const info = candidateGraphInfo.get(nearest.depositAddress.toLowerCase());
+    vaspNodeId = info?.nodeId ?? null;
+    vaspVia = info?.via ?? null;
+    vaspName = nearest.entityName;
+    vaspKnown = info?.known ?? null;
+    vaspAddress = nearest.depositAddress;
+    vaspHops = nearest.hops;
+    vaspDirect = info?.direct ?? "NO";
+    // Outbound USD only — `usd` is in+out and inflated the value share.
+    vaspUsd = info?.outUsd ?? 0;
+    vaspTxCount = info?.txCount ?? 0;
+  } else {
+    vaspNodeId = null;
+    vaspVia = null;
+    vaspName = null;
+    vaspKnown = null;
+    vaspAddress = "";
+    vaspHops = 0;
+    vaspDirect = "NO";
+    vaspUsd = 0;
+    vaspTxCount = 0;
   }
-
 
   const vaspPath = vaspNodeId ? (vaspVia ? ["n0", vaspVia, vaspNodeId] : ["n0", vaspNodeId]) : ["n0"];
 
@@ -1045,7 +1871,11 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   if (vaspName) {
     const share = Math.min(100, Math.round((vaspUsd / totalOut) * 100));
     const sourceConfidence = vaspKnown?.confidence ?? "medium";
-    const edgeTxCount = cps.find((c) => c.address.toLowerCase() === vaspAddress.toLowerCase())?.txCount ?? 1;
+    // Real transfer count on the nearest candidate's edge (was a subject-only
+    // lookup defaulting to 1 for any multi-hop candidate).
+    const edgeTxCount = vaspTxCount;
+    // Direction evidence only when value actually flowed TOWARD the service.
+    const movesToward = nearest?.direction === "outbound";
     const evidenceSignals: Signal[] = [
       newSignal(
         "public-entity-match",
@@ -1061,10 +1891,12 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       ),
       newSignal(
         "observed-deposit-direction",
-        `Live chain data shows value moving toward the attributed ${vaspKnown?.role === "deposit" ? "deposit wallet" : "service wallet"}.`,
+        movesToward
+          ? `Live chain data shows value moving toward the attributed ${vaspKnown?.role === "deposit" ? "deposit wallet" : "service wallet"}.`
+          : "Only inbound flow from this service was observed; no value moving toward it.",
         "transaction-patterns",
         { kind: "published-prior", citation: "Direct chain observation", precision: 0.95, recall: 0.95 },
-        true,
+        movesToward, // only triggers for an outbound (toward-the-service) candidate
       ),
       newSignal(
         "value-concentration",
@@ -1111,7 +1943,15 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     const claim = vaspDirect === "YES" && vaspKnown?.role === "deposit" ? "attributed_deposit" : "interacts_with";
 
     // If the evidence is mainly provisional, cap the actionable confidence below a defensible drafting floor.
-    const confidence = mainlyProvisional(evidenceSignals) ? Math.min(rawConfidence, 55) : rawConfidence;
+    const provisionalCapped = mainlyProvisional(evidenceSignals)
+      ? // Cap just below the configured drafting floor (was a hard-coded 55).
+        Math.min(rawConfidence, getDraftingFloor() - 1)
+      : rawConfidence;
+    // The evidence combine above saturates near 100 for any labelled
+    // exchange; bound it by the nearest candidate's own confidence (which
+    // reflects hops, value share and evidence quality) so different routes
+    // read differently instead of all showing the same capped figure.
+    const confidence = nearest ? Math.min(provisionalCapped, nearest.confidence) : provisionalCapped;
 
     const evidence = scoredAttribution.contributions
       .filter((c) => c.signal.triggered)
@@ -1126,7 +1966,8 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
 
     attributions.push({
       caseId: o.caseId,
-      entityId: vaspName.toLowerCase().replace(/[^a-z]/g, ""),
+      // Keep digits so e.g. "Binance 14" and "Binance 8" stay distinct ids.
+      entityId: vaspName.toLowerCase().replace(/[^a-z0-9]/g, ""),
       entityName: vaspName,
       confidence,
       hops: vaspHops,
@@ -1139,7 +1980,13 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   }
 
   /* ---- timeline ---- */
-  const timeline: TimelineEvent[] = p.transfers
+  // Most-recent-first, then reversed to read chronologically (oldest of the
+  // shown window at the top). Providers don't guarantee raw `transfers`
+  // order is chronological (firstSeen/lastActive above explicitly re-sort
+  // by `ts` for the same reason) — a naive `.slice(0, 10)` on the raw array
+  // could show a wallet's oldest activity instead of its most recent.
+  const timeline: TimelineEvent[] = [...p.transfers]
+    .sort((a, b) => b.ts - a.ts)
     .slice(0, 10)
     .reverse()
     .map((t) => {
@@ -1183,6 +2030,8 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     lastActive: times.length ? iso(times[times.length - 1]!) : p.fetchedAt,
     totalReceived: Number(nativeIn.toFixed(6)),
     totalSent: Number(nativeOut.toFixed(6)),
+    totalReceivedUsd: Math.round(cps.reduce((sum, c) => sum + c.inUsd, 0)),
+    totalSentUsd: Math.round(cps.reduce((sum, c) => sum + c.outUsd, 0)),
     balance: Number(p.balance.toFixed(6)),
     asset: p.asset,
     txCount: p.transfers.length,
@@ -1191,6 +2040,8 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     vaspProximityHops: nearest?.hops ?? null,
     attributionConfidence: attributions[0]?.confidence ?? null,
     entityId: "live",
+    dataSource: p.source,
+    ...(p.balanceUnavailable ? { balanceUnavailable: true } : {}),
   };
 
   const amountUsd = Math.round(transactions.reduce((s, t) => s + t.usd, 0));
@@ -1208,6 +2059,71 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
     depthExhausted: trace.depthCapped,
   });
 
+  // `verdict.confidenceCap` is the *actionable* confidence — it's what
+  // gates whether a SAHYOG request can be drafted (canDraftRequest), and it
+  // can be well below the raw log-odds confidence (e.g. capped to 75% for
+  // an indirect multi-hop route, or to 0 for a non-custodial endpoint).
+  // Every number actually shown to an investigator/prosecutor (the wallet
+  // card, the investigation record, and the PDF report's "Confidence"
+  // field and executive summary) must reflect that same cap — otherwise a
+  // report can state "92% attribution confidence" for a route the system's
+  // own verdict logic treats as capped at 75%, which is a real inflated
+  // figure in a document meant for legal use.
+  if (attributions[0]) {
+    attributions[0].confidence = Math.min(attributions[0].confidence, verdict.confidenceCap);
+  }
+  wallet.attributionConfidence = attributions[0]?.confidence ?? null;
+
+  /* ---- cross-chain hops ---- */
+  // Previously always `[]`. Built from OUTBOUND transfers into bridge / swap
+  // counterparties of the subject and of every trace node. The destination
+  // chain isn't resolved by this build, so `to` says so explicitly.
+  const crossChain: CrossChainHop[] = [];
+  const seenHop = new Set<string>();
+  for (const pl of [p, ...trace.nodes.map((n) => n.payload)]) {
+    const self = pl.address.toLowerCase();
+    const byBridge = new Map<
+      string,
+      { known: KnownAddress; address: string; lastTs: number; usd: number; assets: Map<string, { amount: number; usd: number }> }
+    >();
+    for (const t of pl.transfers) {
+      if (t.from?.toLowerCase() !== self || !t.to) continue; // outbound only
+      const toAddr = t.to.toLowerCase().startsWith("cluster:") ? t.to.slice(8) : t.to;
+      const known = resolveKnown(toAddr, pl);
+      if (!known || (known.role !== "bridge" && known.role !== "swap")) continue;
+      const key = `${self}|${toAddr.toLowerCase()}`;
+      if (seenHop.has(key)) continue;
+      const b = byBridge.get(key) ?? { known, address: toAddr, lastTs: 0, usd: 0, assets: new Map() };
+      const u = usdOf(t, pl);
+      b.usd += u;
+      b.lastTs = Math.max(b.lastTs, t.ts);
+      const a = b.assets.get(t.asset) ?? { amount: 0, usd: 0 };
+      a.amount += t.value;
+      a.usd += u;
+      b.assets.set(t.asset, a);
+      byBridge.set(key, b);
+    }
+    for (const [key, b] of byBridge) {
+      seenHop.add(key);
+      const main = [...b.assets.entries()].sort((x, y) => y[1].usd - x[1].usd || y[1].amount - x[1].amount)[0];
+      crossChain.push({
+        // ISO timestamp: every consumer formats it via utc()/clock().
+        time: iso(b.lastTs),
+        from: chain,
+        // CrossChainHop.to is typed as Chain, but the destination chain is not
+        // resolved here; say so rather than inventing a chain name.
+        to: `Other chain (via ${b.known.name})` as string as Chain,
+        bridge: b.known.name,
+        asset: main ? main[0] : pl.asset,
+        amount: main ? Math.round(main[1].amount * 1e6) / 1e6 : 0,
+        usd: Math.round(b.usd),
+        destination: b.address,
+        risk: b.known.risk,
+      });
+    }
+  }
+  crossChain.sort((a, b) => a.time.localeCompare(b.time));
+
   const noEndpointReason =
     trace.depthCapped && trace.addressCapped
       ? "Trace stopped at both the configured hop limit and the total-address limit; unexplored branches remain. Raise either limit in Settings to look further."
@@ -1216,6 +2132,21 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
         : trace.addressCapped
           ? "Trace reached its configured total-address limit before locating a servable endpoint. Raise the address limit in Settings to look further."
           : "Traced path ends in unattributed wallets or non-custodial services.";
+
+  // Same underlying condition noEndpointReason already explains for the
+  // "no VASP found" case, but this applies regardless of verdict type —
+  // even a case that DID find a VASP, or that scored LOW risk, may simply
+  // not have looked far enough to know whether a riskier contact exists
+  // beyond the cutoff. Previously this was silent for any wallet that
+  // wasn't NO_SERVABLE_ENDPOINT: a capped trace showing LOW/MEDIUM risk
+  // looked identical to a genuinely fully-explored clean wallet.
+  const traceIncompleteReason = trace.depthCapped && trace.addressCapped
+    ? "Trace stopped at both the configured hop limit and the total-address limit with unexplored branches remaining — this wallet's risk score, typologies and counterparty list reflect only what was actually visited."
+    : trace.depthCapped
+      ? "Trace reached its configured hop limit with unexplored branches remaining — this wallet's risk score, typologies and counterparty list reflect only what was actually visited within that limit."
+      : trace.addressCapped
+        ? "Trace reached its configured total-address limit before finishing — this wallet's risk score, typologies and counterparty list reflect only what was actually visited within that limit."
+        : undefined;
 
   const noVaspClause =
     trace.depthCapped && trace.addressCapped
@@ -1248,14 +2179,40 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       : [],
     typologies,
     riskProfile,
-    crossChain: [],
+    crossChain,
     timeline,
     graph,
     attributions,
-    vaspCandidates: rankedCandidates.slice(0, 10),
+    vaspCandidates: rankedCandidates.slice(0, 50),
     verdictType: verdict.type,
     verdictReason: verdict.type === "NO_SERVABLE_ENDPOINT" ? noEndpointReason : verdict.reason,
+    dataSource: p.source,
+    ...(p.balanceUnavailable ? { balanceUnavailable: true } : {}),
+    // Narrow on traceIncompleteReason itself (not the separate traceIncomplete
+    // boolean) so TS can see this branch's reason is always a real string —
+    // satisfies exactOptionalPropertyTypes without an unsound assertion.
+    ...(traceIncompleteReason ? { traceIncomplete: true, traceIncompleteReason } : {}),
   };
+
+  // Surface a transparency warning when non-native, non-stablecoin token
+  // transfers exist: usdOf() prices those at $0 (no arbitrary-token price
+  // oracle is wired up), so USD totals, the structuring signal and the
+  // peel-chain signal all exclude them rather than mis-treat them — but
+  // that means reported USD volume can undercount true movement.
+  // The provider fell back to a hard-coded native price: say so, since every
+  // USD figure for the native asset is approximate.
+  if (p.priceIsFallback) {
+    trace.warnings.push(`USD values use a fallback price for ${p.asset} (live price unavailable)`);
+  }
+
+  const unpricedCount = p.transfers.filter((t) => !hasKnownPrice(t, p) && t.value > 0).length;
+  if (unpricedCount > 0) {
+    trace.warnings.push(
+      `${unpricedCount} transfer${unpricedCount === 1 ? "" : "s"} in a non-native, non-stablecoin token could not be priced in USD and are excluded from USD totals and threshold-based typology checks (structuring, peel-chain).`,
+    );
+  }
+
+  if (trace.warnings.length) investigation.dataWarnings = [...new Set(trace.warnings)];
 
   return {
     investigation,

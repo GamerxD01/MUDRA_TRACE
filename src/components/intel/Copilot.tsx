@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bot, ChevronDown, ChevronUp, CornerDownLeft, Sparkles } from "lucide-react";
-import type { Investigation } from "@/lib/intel/types";
-import { usd } from "@/lib/intel/format";
+import type { Attribution, Investigation } from "@/lib/intel/types";
+import { pts, usd } from "@/lib/intel/format";
+import { isCaseDraftable } from "@/lib/intel/derive";
 import { shortAddr } from "@/lib/intel/data";
 import { cn } from "@/lib/utils";
 
@@ -24,19 +25,24 @@ function answer(q: string, c: Investigation): string {
 
   if (q1.includes("high risk") || q1.includes("why") && q1.includes("risk")) {
     const f = c.riskProfile.factors;
-    return `${c.primaryWallet} scores ${c.riskProfile.score}/100 (${c.riskProfile.band}). The dominant contributors are ${f
-      .slice(0, 3)
-      .map((x) => `${x.reason} (+${x.points})`)
-      .join(", ")}. Laundering risk is the highest category at ${
-      c.riskProfile.categories.find((x) => x.name === "Laundering Risk")?.score
-    }/100.`;
+    // Actually compute the highest-scoring category instead of assuming one.
+    const topCat = [...c.riskProfile.categories].sort((a, b) => b.score - a.score)[0];
+    return `${c.primaryWallet} scores ${c.riskProfile.score}/100 (${c.riskProfile.band}).${
+      f.length
+        ? ` The dominant contributors are ${f
+            .slice(0, 3)
+            .map((x) => `${x.reason} (+${x.points})`)
+            .join(", ")}.`
+        : ""
+    }${topCat ? ` ${topCat.name} is the highest category at ${topCat.score}/100.` : ""}`;
   }
   if (q1.includes("vasp") && (q1.includes("likely") || q1.includes("which"))) {
-    if (!top) return "No VASP candidate exceeds the attribution threshold for this case. The trail terminates at an unattributed cluster.";
+    if (!top) return "No VASP candidate was identified on the traced path for this case.";
     return `${top.entityName} at ${top.confidence}% confidence, ${top.hops} hops from the suspect wallet, direct deposit ${top.directDeposit}. Deposit address ${top.depositAddress}.`;
   }
   if (q1.includes("shortest path") || q1.includes("exchange")) {
-    return `Shortest identified path (${c.graph.vaspPath.length - 1} hops): ${path}.`;
+    if (c.graph.vaspPath.length < 2) return "No path to an exchange was reconstructed for this case.";
+    return `Shortest identified path (${c.graph.vaspPath.length - 1} hop${c.graph.vaspPath.length === 2 ? "" : "s"}): ${path}.`;
   }
   if (q1.includes("laundering") || q1.includes("technique") || q1.includes("typolog")) {
     return `Detected typologies: ${c.typologies
@@ -46,7 +52,14 @@ function answer(q: string, c: Investigation): string {
   if (q1.includes("summar")) {
     return `${c.id} — ${c.name}. ${c.summary} Overall risk ${c.riskProfile.score}/100, traced value ${usd(
       c.amountUsd,
-    )}, status ${c.status}.${top ? ` Recommended disclosure target: ${top.entityName} (${top.confidence}%).` : ""}`;
+    )}, status ${c.status}.${
+      // Only recommend a target when the verdict clears the drafting floor.
+      top && isCaseDraftable(c)
+        ? ` Recommended disclosure target: ${top.entityName} (${top.confidence}%).`
+        : top
+          ? ` ${top.entityName} was identified on the traced path, but the verdict does not clear the drafting floor for a request.`
+          : ""
+    }`;
   }
   if (q1.includes("first") || q1.includes("investigate")) {
     const risky = [...c.graph.edges].sort((a, b) => b.risk - a.risk).slice(0, 3);
@@ -59,8 +72,20 @@ function answer(q: string, c: Investigation): string {
       .join("; ")}.`;
   }
   if (q1.includes("ranked above") || (second && q1.includes(second.entityName.toLowerCase()))) {
-    if (!top || !second) return "Only one candidate is above threshold in this case.";
-    return `${top.entityName} outranks ${second.entityName} because it satisfies the Entity Match criterion (35% of the evidence weight) with a verified hot wallet downstream, while ${second.entityName} does not. Proximity also favours ${top.entityName} (${top.hops} vs ${second.hops} hops).`;
+    if (!top || !second) return "Only one VASP candidate was identified in this case.";
+    // Built from the two attributions' recorded evidence — nothing assumed.
+    const matched = (a: Attribution) => a.evidence.filter((e) => e.matched);
+    const secondLabels = new Set(matched(second).map((e) => e.label));
+    const onlyTop = matched(top).filter((e) => !secondLabels.has(e.label));
+    const sum = (a: Attribution) => matched(a).reduce((s, e) => s + e.weight, 0);
+    return `${top.entityName} (${top.confidence}%, ${top.hops} hop${top.hops === 1 ? "" : "s"}) ranks above ${second.entityName} (${second.confidence}%, ${second.hops} hop${second.hops === 1 ? "" : "s"}). Matched evidence totals ${pts(sum(top))} vs ${pts(sum(second))}.${
+      onlyTop.length
+        ? ` Signals present only for ${top.entityName}: ${onlyTop
+            .slice(0, 3)
+            .map((e) => `${e.label} (${pts(e.weight)})`)
+            .join(", ")}.`
+        : ""
+    }`;
   }
   if (q1.includes("after") || q1.includes("happened")) {
     return c.timeline
@@ -69,19 +94,25 @@ function answer(q: string, c: Investigation): string {
       .join(" | ");
   }
   return `Working from ${c.id} only. Traced value ${usd(c.amountUsd)} across ${c.graph.nodes.length} graph nodes; ${
-    top ? `nearest VASP is ${top.entityName} at ${top.hops} hops` : "no VASP within threshold"
+    top ? `nearest VASP is ${top.entityName} at ${top.hops} hops` : "no VASP identified on the traced path"
   }. Ask about risk, typologies, attribution ranking, or the fund path.`;
 }
 
 export function Copilot({ activeCase }: { activeCase: Investigation }) {
   const [open, setOpen] = useState(true);
   const [input, setInput] = useState("");
+  const greeting = (id: string) => ({
+    role: "copilot" as const,
+    text: `Copilot attached to ${id}. Grounded strictly on the chain data retrieved for this case — no external model calls.`,
+  });
   const [log, setLog] = useState<{ role: "user" | "copilot"; text: string }[]>([
-    {
-      role: "copilot",
-      text: `Copilot attached to ${activeCase.id}. Grounded strictly on the live chain data retrieved for this case — no external model calls.`,
-    },
+    greeting(activeCase.id),
   ]);
+  // Reset the conversation when the case changes so answers never mix cases.
+  useEffect(() => {
+    setLog([greeting(activeCase.id)]);
+    setInput("");
+  }, [activeCase.id]);
 
   const ask = (q: string) => {
     if (!q.trim()) return;

@@ -2,7 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { chainHealth } from "@/lib/intel/live/health.functions";
-import { Meter, Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
+import { Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/integrations")({
   head: () => ({
@@ -17,17 +18,30 @@ export const Route = createFileRoute("/integrations")({
       { property: "og:description", content: "Blockchain ingestion architecture and live provider status." },
     ],
   }),
+  // Fire chainHealth server-side (but don't await/return it) on every visit
+  // to this route. This forces the fn's module through the SSR compiler so
+  // TanStack registers its server-function ID before the client ever asks
+  // for it directly — calling it for the first time from a client-only
+  // useQuery hits a startup race where the module hasn't been compiled
+  // server-side yet ("Invalid server function ID"). It must NOT be awaited
+  // or returned as loader data: chainHealth makes several live provider
+  // probes (each with its own multi-second timeout), and awaiting it here
+  // would block this route's entire SSR render — and therefore every page
+  // load/reload — on those probes finishing.
+  loader: () => {
+    void chainHealth().catch(() => undefined);
+  },
   component: Integrations,
 });
 
 const LAYERS = [
   ["SAHYOG PORTAL", "Lawful disclosure and freeze packet transmission"],
-  ["CHAIN DATA INGESTION", "Etherscan V2 · TronGrid · mempool.space · Solana RPC"],
+  ["CHAIN DATA INGESTION", "Etherscan V2 · TronGrid · mempool.space · Solana RPC · Coinbase spot prices"],
   ["DATA NORMALIZATION", "Unified transaction and address schema across chains"],
   ["GRAPH ANALYTICS ENGINE", "Counterparty clustering, path finding, hop expansion"],
-  ["ENTITY / VASP ATTRIBUTION", "Known-address registry + weighted evidence scoring"],
-  ["RISK + TYPOLOGY ENGINE", "0-100 composite scoring over observed behaviour"],
-  ["INVESTIGATION WORKSPACE", "Cases, reports, disclosure requests"],
+  ["ENTITY / VASP ATTRIBUTION", "PublicAML labels · public wallet-label dataset · OpenSanctions (sanctions, terror-financing, ransomware) · curated registry + evidence scoring"],
+  ["RISK + TYPOLOGY ENGINE", "PublicAML AML score blended with local behavioural detectors (0-100)"],
+  ["INVESTIGATION WORKSPACE", "Cases, reports, disclosure requests — persisted in Supabase"],
 ];
 
 function Integrations() {
@@ -63,7 +77,20 @@ function Integrations() {
             rows.map((n) => (
               <div key={n.chain} className="rounded-sm border border-border bg-surface/60 p-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">{n.chain}</span>
+                  {/* Status dot + tag; the old meter showed invented fill levels. */}
+                  <span className="flex items-center gap-2 text-sm font-medium">
+                    <span
+                      className={cn(
+                        "size-2 rounded-full",
+                        n.status === "CONNECTED"
+                          ? "bg-low"
+                          : n.status === "DEGRADED"
+                            ? "bg-medium"
+                            : "bg-critical",
+                      )}
+                    />
+                    {n.chain}
+                  </span>
                   <Tag
                     className={
                       n.status === "CONNECTED"
@@ -75,9 +102,6 @@ function Integrations() {
                   >
                     {n.status}
                   </Tag>
-                </div>
-                <div className="mt-2">
-                  <Meter value={n.status === "CONNECTED" ? 100 : n.status === "DEGRADED" ? 48 : 4} />
                 </div>
                 <div className="mono mt-1.5 flex justify-between text-[0.625rem] text-muted-foreground">
                   <span>{n.provider}</span>
@@ -112,15 +136,17 @@ function Integrations() {
         <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
           <li>
             Balances, transfers, counterparties, block heights and timestamps are read from public
-            chain APIs at request time — nothing is stored or pre-seeded.
+            chain APIs at trace time; USD values use Coinbase spot prices. Traced cases, ledgers,
+            notes and requests are then persisted in the case database (Supabase).
           </li>
           <li>
-            Entity attribution matches counterparties against a curated public registry of exchange
-            hot/deposit wallets, mixers and bridges.
+            Entity attribution uses PublicAML address labels, the OpenSanctions sanctions list and a
+            curated public registry of exchange hot/deposit wallets, mixers and bridges.
           </li>
           <li>
-            Attribution confidence, risk scores and laundering typologies are computed by Mudra Trace from
-            the retrieved transaction behaviour, and are investigative leads rather than proof.
+            Risk scores blend PublicAML's AML score (where available) with local detectors; attribution
+            confidence and laundering typologies are computed by Mudra Trace from the retrieved
+            transaction behaviour, and are investigative leads rather than proof.
           </li>
           <li>
             Lawful requests are transmitted to the SAHYOG endpoint configured for this deployment; when

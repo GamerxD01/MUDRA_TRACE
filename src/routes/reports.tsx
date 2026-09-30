@@ -1,11 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FileDown, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
 import { AddressCell } from "@/components/intel/AddressCell";
 import { setActiveCase, useActiveCase, useCaseTransactions, useCases } from "@/lib/intel/store";
 import { fetchAllTransactions } from "@/lib/intel/db";
+import type { Transaction } from "@/lib/intel/types";
 import { Mono, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/intel/EmptyState";
@@ -36,6 +37,34 @@ function Reports() {
   const [exporting, setExporting] = useState(false);
   const txs = useCaseTransactions(c?.id ?? null);
 
+  // The on-screen preview used to compute its transaction/counterparty counts
+  // and entity list from the capped 400-transaction `txs` sample, while the
+  // downloaded PDF fetched the full ledger — so a case with 400+ transactions
+  // could show different figures in the preview vs. the PDF for the same
+  // evidence, which matters for a document meant to be court-ready. Loading
+  // the full ledger here once and sharing it with both the preview and the
+  // PDF export keeps the two from ever disagreeing.
+  const [fullTxs, setFullTxs] = useState<Transaction[] | null>(null);
+  useEffect(() => {
+    setFullTxs(null);
+    if (!c?.id) return;
+    let cancelled = false;
+    void fetchAllTransactions(c.id)
+      .then((rows) => {
+        if (!cancelled) setFullTxs(rows);
+      })
+      .catch(() => {
+        // Leave fullTxs null — the preview falls back to the capped sample
+        // below, and the PDF button falls back the same way at click time.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [c?.id]);
+  // Prefer the full ledger once it loads; fall back to the capped sample
+  // (still accurate, just possibly partial) so the preview never goes empty.
+  const reportTxs = fullTxs ?? txs;
+
   if (!c) {
     return (
       <>
@@ -50,7 +79,7 @@ function Reports() {
   }
 
   const top = c.attributions[0];
-  const maxUsd = txs.length ? Math.max(...txs.map((t) => t.usd)) : 0;
+  const maxUsd = reportTxs.length ? Math.max(...reportTxs.map((t) => t.usd)) : 0;
 
   return (
     <>
@@ -86,7 +115,10 @@ function Reports() {
               onClick={async () => {
                 setExporting(true);
                 try {
-                  const full = await fetchAllTransactions(c.id).catch(() => txs);
+                  // Reuse the same full-ledger fetch the preview already made
+                  // (or re-fetch if it hasn't resolved yet) so the PDF can
+                  // never disagree with what's on screen.
+                  const full = fullTxs ?? (await fetchAllTransactions(c.id).catch(() => txs));
                   const file = await generateReportPdf(c, full.length ? full : txs);
                   toast.success(`Saved ${file}`);
                 } catch {
@@ -147,8 +179,8 @@ function Reports() {
 
             <Section title="3. Blockchain activity & transaction analysis">
               <p className="text-muted-foreground">
-                {txs.length} transactions were indexed for this case across{" "}
-                {new Set(txs.map((t) => t.counterparty)).size} counterparties. The highest-value single
+                {reportTxs.length} transactions were indexed for this case across{" "}
+                {new Set(reportTxs.map((t) => t.counterparty)).size} counterparties. The highest-value single
                 movement was {usd(maxUsd)}.
               </p>
             </Section>
@@ -170,7 +202,7 @@ function Reports() {
 
             <Section title="5. Entity identification">
               <ul className="list-disc pl-5 text-muted-foreground">
-                {Array.from(new Set(txs.map((t) => t.entity))).map((e) => (
+                {Array.from(new Set(reportTxs.map((t) => t.entity))).map((e) => (
                   <li key={e}>{e}</li>
                 ))}
               </ul>

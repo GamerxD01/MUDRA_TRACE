@@ -1,17 +1,30 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { KeyValue, PageHeader, Panel, Tag } from "@/components/intel/primitives";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Input } from "@/components/ui/input";
 import {
+  type AgencyProfile,
+  getAgencyProfile,
+  getAlertCrossChain,
+  getAlertMixer,
   getDraftingFloor,
+  getLargeTransferThreshold,
   getMaxAddresses,
   getMaxHops,
-  setDraftingFloor,
-  setMaxAddresses,
-  setMaxHops,
+  setAgencyProfile as persistAgencyProfile,
+  setAlertCrossChain as persistAlertCrossChain,
+  setAlertMixer as persistAlertMixer,
+  setDraftingFloor as persistDraftingFloor,
+  setLargeTransferThreshold as persistLargeTransfer,
+  setMaxAddresses as persistMaxAddresses,
+  setMaxHops as persistMaxHops,
 } from "@/lib/intel/drafting-floor";
+import { publicAmlFreshness } from "@/lib/intel/live/health.functions";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -26,28 +39,67 @@ export const Route = createFileRoute("/settings")({
       { property: "og:description", content: "Attribution thresholds, trace depth, risk weighting and agency configuration." },
     ],
   }),
+  // Fire publicAmlFreshness server-side (but don't await/return it) on
+  // every visit to this route. This forces the fn's module through the SSR
+  // compiler so TanStack registers its server-function ID before the
+  // client ever asks for it directly — calling it for the first time from
+  // a client-only useQuery hits a startup race where the module hasn't
+  // been compiled server-side yet ("Invalid server function ID"). It must
+  // NOT be awaited or returned as loader data: publicAmlFreshness makes a
+  // live network call with its own multi-second timeout, and awaiting it
+  // here would block this route's entire SSR render — and therefore every
+  // page load/reload — on that call finishing.
+  loader: () => {
+    void publicAmlFreshness().catch(() => undefined);
+  },
   component: SettingsPage,
 });
 
 function SettingsPage() {
-  const [draftingFloor, setDraftingFloor] = useState(() => getDraftingFloor());
-  const [maxHops, setMaxHops] = useState(() => getMaxHops());
-  const [maxAddresses, setMaxAddresses] = useState(() => getMaxAddresses());
+  // Start from defaults (matches SSR) and load persisted values after mount;
+  // every change persists immediately through the drafting-floor.ts setters.
+  const [draftingFloor, setDraftingFloor] = useState(60);
+  const [maxHops, setMaxHops] = useState(6);
+  const [maxAddresses, setMaxAddresses] = useState(30);
   const [mixerAlert, setMixerAlert] = useState(true);
   const [crossChainAlert, setCrossChainAlert] = useState(true);
   const [largeTransfer, setLargeTransfer] = useState(100000);
+  const [profile, setProfile] = useState<AgencyProfile>({
+    agency: "",
+    jurisdiction: "",
+    officer: "",
+    rank: "",
+  });
 
   useEffect(() => {
-    setDraftingFloor(draftingFloor);
-  }, [draftingFloor]);
+    setDraftingFloor(getDraftingFloor());
+    setMaxHops(getMaxHops());
+    setMaxAddresses(getMaxAddresses());
+    setMixerAlert(getAlertMixer());
+    setCrossChainAlert(getAlertCrossChain());
+    setLargeTransfer(getLargeTransferThreshold());
+    setProfile(getAgencyProfile());
+  }, []);
 
-  useEffect(() => {
-    setMaxHops(maxHops);
-  }, [maxHops]);
+  const freshnessCheck = useServerFn(publicAmlFreshness);
+  const { data: freshness } = useQuery({
+    queryKey: ["publicaml-freshness"],
+    queryFn: () => freshnessCheck(),
+    refetchInterval: 5 * 60_000,
+  });
 
-  useEffect(() => {
-    setMaxAddresses(maxAddresses);
-  }, [maxAddresses]);
+  /** Persists every field (sliders/toggles also autosave; the agency profile
+   *  text fields are saved here). */
+  const saveAll = () => {
+    persistDraftingFloor(draftingFloor);
+    persistMaxHops(maxHops);
+    persistMaxAddresses(maxAddresses);
+    persistAlertMixer(mixerAlert);
+    persistAlertCrossChain(crossChainAlert);
+    persistLargeTransfer(largeTransfer);
+    persistAgencyProfile(profile);
+    toast.success("Configuration saved");
+  };
 
   return (
     <>
@@ -56,10 +108,7 @@ function SettingsPage() {
         title="System Settings"
         description="Tuning these values changes how aggressively the attribution and risk engines report findings."
         actions={
-          <Button
-            onClick={() => toast.success("Configuration saved")}
-            className="h-8 text-[0.6875rem] tracking-wider"
-          >
+          <Button onClick={saveAll} className="h-8 text-[0.6875rem] tracking-wider">
             SAVE CONFIGURATION
           </Button>
         }
@@ -69,7 +118,7 @@ function SettingsPage() {
         <Panel title="Attribution engine" bodyClassName="space-y-4">
           <div>
             <div className="flex justify-between text-xs">
-              <span className="text-muted-foreground">Minimum confidence to report</span>
+              <span className="text-muted-foreground">SAHYOG drafting floor</span>
               <span className="mono">{draftingFloor}%</span>
             </div>
             <input
@@ -77,11 +126,15 @@ function SettingsPage() {
               min={30}
               max={95}
               value={draftingFloor}
-              onChange={(e) => setDraftingFloor(Number(e.target.value))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setDraftingFloor(v);
+                persistDraftingFloor(v);
+              }}
               className="mt-2 w-full accent-[var(--primary)]"
             />
             <p className="mt-1.5 text-[0.6875rem] text-muted-foreground">
-              Also used as the SAHYOG request drafting floor. Verdicts that fall below this floor are export-only.
+              Minimum governed confidence before a SAHYOG request can be drafted. Verdicts that fall below this floor are export-only.
             </p>
           </div>
 
@@ -95,7 +148,11 @@ function SettingsPage() {
               min={2}
               max={20}
               value={maxHops}
-              onChange={(e) => setMaxHops(Number(e.target.value))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setMaxHops(v);
+                persistMaxHops(v);
+              }}
               className="mt-2 w-full accent-[var(--primary)]"
             />
             <p className="mt-1.5 text-[0.6875rem] text-muted-foreground">
@@ -114,7 +171,11 @@ function SettingsPage() {
               max={100}
               step={5}
               value={maxAddresses}
-              onChange={(e) => setMaxAddresses(Number(e.target.value))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setMaxAddresses(v);
+                persistMaxAddresses(v);
+              }}
               className="mt-2 w-full accent-[var(--primary)]"
             />
             <p className="mt-1.5 text-[0.6875rem] text-muted-foreground">
@@ -122,13 +183,39 @@ function SettingsPage() {
             </p>
           </div>
 
-          <KeyValue k="Model version" v="attribution v2.0 (log-odds)" />
+          <KeyValue k="Scoring model" v="log-odds" />
           <KeyValue k="Evidence weighting" v="Log-odds combination of per-signal likelihood ratios" />
+          <KeyValue
+            k="PublicAML dataset"
+            v={
+              !freshness ? (
+                "Checking…"
+              ) : freshness.reachable ? (
+                <Tag tone="success">{freshness.updatedAt ? `Updated ${freshness.updatedAt}` : "REACHABLE"}</Tag>
+              ) : (
+                <Tag tone="critical">UNREACHABLE</Tag>
+              )
+            }
+          />
         </Panel>
 
         <Panel title="Alert rules" bodyClassName="space-y-4">
-          <Toggle label="Mixer interaction" checked={mixerAlert} onChange={setMixerAlert} />
-          <Toggle label="Cross-chain movement" checked={crossChainAlert} onChange={setCrossChainAlert} />
+          <Toggle
+            label="Mixer interaction"
+            checked={mixerAlert}
+            onChange={(v) => {
+              setMixerAlert(v);
+              persistAlertMixer(v);
+            }}
+          />
+          <Toggle
+            label="Cross-chain movement"
+            checked={crossChainAlert}
+            onChange={(v) => {
+              setCrossChainAlert(v);
+              persistAlertCrossChain(v);
+            }}
+          />
           <div>
             <div className="flex justify-between text-xs">
               <span className="text-muted-foreground">Large transfer threshold</span>
@@ -140,19 +227,41 @@ function SettingsPage() {
               max={500000}
               step={10000}
               value={largeTransfer}
-              onChange={(e) => setLargeTransfer(Number(e.target.value))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setLargeTransfer(v);
+                persistLargeTransfer(v);
+              }}
               className="mt-2 w-full accent-[var(--primary)]"
             />
+            <p className="mt-1.5 text-[0.6875rem] text-muted-foreground">
+              Largest transfer at or above this raises a MEDIUM alert; 5× this raises HIGH.
+            </p>
           </div>
         </Panel>
 
-        <Panel title="Agency profile" bodyClassName="space-y-2">
-          <KeyValue k="Agency" v="Cyber Crime Investigation Unit" />
-          <KeyValue k="Jurisdiction" v="Metro Police Commissionerate" />
-          <KeyValue k="Officer" v="Insp. R. Chandrasekhar" />
-          <KeyValue k="Clearance" v={<Tag tone="primary">RESTRICTED</Tag>} />
-          <KeyValue k="Data mode" v={<Tag tone="primary">LIVE CHAIN APIs</Tag>} />
-          <KeyValue k="Retention" v="7 years (evidence policy)" />
+        <Panel title="Agency profile" bodyClassName="space-y-3">
+          {(
+            [
+              ["agency", "Agency", "e.g. Cyber Crime Police Station"],
+              ["jurisdiction", "Jurisdiction", "e.g. District / Commissionerate"],
+              ["officer", "Officer name", "Investigating officer"],
+              ["rank", "Rank", "e.g. Inspector"],
+            ] as const
+          ).map(([key, label, placeholder]) => (
+            <label key={key} className="block">
+              <span className="label-xs">{label}</span>
+              <Input
+                value={profile[key]}
+                placeholder={placeholder}
+                onChange={(e) => setProfile((p) => ({ ...p, [key]: e.target.value }))}
+                className="mt-1 h-8 text-xs"
+              />
+            </label>
+          ))}
+          <p className="text-[0.6875rem] text-muted-foreground">
+            Used on the sidebar, reports and request packets. Click SAVE CONFIGURATION to store.
+          </p>
         </Panel>
       </div>
 
@@ -162,14 +271,14 @@ function SettingsPage() {
           scores are computed by summing per-signal log-likelihood ratios and applying a logistic transform.
         </p>
         <p>
-          Signals labelled <strong>Measured</strong> carry a Wilson-score confidence interval from reviewed
-          cases; signals labelled <strong>Published prior</strong> cite FATF/OFAC or open academic work
+          Signals labelled <strong>Published prior</strong> cite FATF/OFAC guidance or open academic work
           (e.g. Meiklejohn et al. 2013 for Bitcoin common-input clustering); signals labelled{" "}
-          <strong>Provisional</strong> are capped and shown as placeholders until reviewed data is collected.
+          <strong>Provisional</strong> are capped heuristic weights that have not been calibrated against
+          reviewed case outcomes.
         </p>
         <p>
-          On a fresh install with no reviewed cases, scores and confidence intervals show{" "}
-          <em>NOT MEASURED / n=0</em> rather than a silent fallback.
+          Where PublicAML returns an AML score for a wallet, the displayed risk score blends that score with
+          this app's local behavioural detectors (layering, peel chain, rapid movement and similar).
         </p>
       </Panel>
     </>

@@ -28,16 +28,22 @@ export const Route = createFileRoute("/risk")({
   component: RiskPage,
 });
 
+// Names match the engine's typology output exactly (live/build.ts), so the
+// DETECTED badge lights up; matching is case-insensitive.
 const CATALOGUE = [
-  ["Layering", "Multiple intermediary wallets between source and cash-out."],
-  ["Peel Chain", "Repeated partial transfers with change retained by the actor."],
-  ["Structuring", "Funds divided into smaller amounts below monitoring thresholds."],
-  ["Chain Hopping", "Rapid movement across separate blockchain networks."],
-  ["Mixer Interaction", "Deposits into a mixing or tumbling service."],
-  ["Exchange Hopping", "Value routed through multiple VASPs in sequence."],
+  ["Mixer Interaction", "Transfers with a mixing or tumbling service."],
   ["Bridge Obfuscation", "Cross-chain bridges used to break value correspondence."],
-  ["Dormant Wallet Activation", "Long-inactive wallet suddenly receiving large value."],
-  ["Rapid Consolidation", "Many wallets consolidating into a single address."],
+  ["Rapid Movement", "Funds received and forwarded within a short window."],
+  ["Layering", "Multiple intermediary wallets between source and cash-out."],
+  ["Structuring", "Funds divided into smaller amounts below monitoring thresholds."],
+  ["High Velocity", "Unusually many transfers concentrated in a short period."],
+  ["Dormant Wallet Activation", "Long-inactive wallet suddenly moving value."],
+  ["Exchange Cash-Out", "Value sent to an exchange deposit address."],
+  ["Peel Chain", "Repeated partial transfers with change retained by the actor."],
+  ["Fan-In Consolidation", "Many wallets consolidating into a single address."],
+  ["Fan-Out Distribution", "One wallet splitting value across many recipients."],
+  ["Round-Amount Transfers", "Repeated transfers of suspiciously round amounts."],
+  ["Chain Hopping", "Rapid movement across separate blockchain networks."],
 ];
 
 function RiskPage() {
@@ -56,14 +62,14 @@ function RiskPage() {
     );
   }
 
-  const detected = new Set(c.typologies.map((t) => t.name));
+  const detected = new Set(c.typologies.map((t) => t.name.toLowerCase()));
 
   return (
     <>
       <PageHeader
         eyebrow={`${c.id} · ${c.chain}`}
         title="Risk & Typology Engine"
-        description="Composite risk is derived from seven weighted categories plus typology detections. Every point of the score is attributable."
+        description="The risk score is PublicAML's AML score (where available) blended with this app's local behavioural detectors; the contributions below show what each signal added."
         actions={
           <select
             value={c.id}
@@ -141,24 +147,32 @@ function RiskPage() {
       </Panel>
 
       <Panel title="Typology catalogue" bodyClassName="grid gap-2 md:grid-cols-3">
-        {CATALOGUE.map(([name = "", detail = ""]) => (
+        {[
+          ...CATALOGUE,
+          // Typologies the engine emitted for this case that the static
+          // catalogue doesn't list (AML score, cluster exposure, sanctions /
+          // threat exposure…) — previously never shown here.
+          ...c.typologies
+            .filter((t) => !CATALOGUE.some(([n]) => (n ?? "").toLowerCase() === t.name.toLowerCase()))
+            .map((t) => [t.name, t.detail] as const),
+        ].map(([name = "", detail = ""]) => (
           <div
             key={name}
             className={cn(
               "rounded-sm border p-2.5",
-              detected.has(name) ? "border-primary/40 bg-primary/5" : "border-border bg-surface/40",
+              detected.has(name.toLowerCase()) ? "border-primary/40 bg-primary/5" : "border-border bg-surface/40",
             )}
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold tracking-wider uppercase">{name}</span>
-              {detected.has(name) ? <Tag tone="primary">DETECTED</Tag> : null}
+              {detected.has(name.toLowerCase()) ? <Tag tone="primary">DETECTED</Tag> : null}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
           </div>
         ))}
       </Panel>
 
-      <Copilot activeCase={c} />
+      <Copilot key={c.id} activeCase={c} />
     </>
   );
 }

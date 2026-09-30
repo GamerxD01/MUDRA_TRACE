@@ -25,7 +25,21 @@ export const Route = createFileRoute("/entities")({
   component: Entities,
 });
 
-const TYPES = ["ALL", "VASP", "Exchange", "Mixer", "Bridge", "DeFi", "OTC"];
+const TYPES = [
+  "ALL",
+  "VASP",
+  "Exchange",
+  "Mixer",
+  "Bridge",
+  "DeFi",
+  "OTC",
+  "Custodial Wallet",
+  "Scam",
+  "Sanctioned",
+  "Ransomware",
+  "Darknet",
+  "Unknown",
+];
 
 function Entities() {
   const { id } = Route.useSearch();
@@ -41,7 +55,7 @@ function Entities() {
         <PageHeader
           eyebrow="Entity explorer"
           title="Entity Intelligence"
-          description="Entities are built from real counterparties seen in your traces, matched against the known VASP, mixer and bridge address set."
+          description="Entities are built from real counterparties seen in your traces, matched against PublicAML labels, OpenSanctions and the curated VASP, mixer and bridge address set."
         />
         <EmptyState
           title="No entities observed yet"
@@ -111,7 +125,8 @@ function Entities() {
             >
               <div className="grid gap-6 md:grid-cols-2">
                 <div>
-                  <KeyValue k="KYC posture" v={selected.kyc} />
+                  {/* kycKnown=false means no KYC data, not a confirmed "NONE". */}
+                  <KeyValue k="KYC posture" v={selected.kycKnown ? selected.kyc : "Unknown"} />
                   <KeyValue k="Networks observed" v={selected.chains.join(", ")} />
                   <KeyValue k="First seen in traces" v={<Mono>{utc(selected.firstSeen)}</Mono>} />
                   <KeyValue k="Last seen in traces" v={<Mono>{utc(selected.lastSeen)}</Mono>} />
@@ -125,8 +140,9 @@ function Entities() {
                 </div>
               </div>
               <p className="mt-3 rounded-sm border border-border bg-surface/60 p-2.5 text-xs text-muted-foreground">
-                {selected.notes} Address roles come from the curated public attribution set; flow
-                volumes are measured from the transfers retrieved on-chain.
+                {selected.notes} Entity labels and roles come from PublicAML labels, the OpenSanctions
+                sanctions list and a curated public address registry; flow volumes are measured from the
+                transfers retrieved on-chain and persisted in the case database.
               </p>
             </Panel>
           ) : null}

@@ -9,7 +9,7 @@ import {
   useTracking,
 } from "@/lib/intel/store";
 import type { Investigation } from "@/lib/intel/types";
-import { isLiveChain } from "@/lib/intel/live/types";
+import { isLiveChain, isValidAddress } from "@/lib/intel/live/types";
 import { CopyableAddress, Mono, Panel } from "@/components/intel/primitives";
 import { shortAddr } from "@/lib/intel/data";
 import { AddressCell } from "@/components/intel/AddressCell";
@@ -46,8 +46,16 @@ export function WalletTracking({ c }: { c: Investigation }) {
   const candidates = [
     { address: c.primaryWallet, label: "Primary suspect wallet" },
     ...c.graph.nodes
-      .filter((n) => /^(0x|T|bc1|[13])/.test(n.address ?? n.sub ?? "") && (n.address ?? n.sub) !== c.primaryWallet)
-      .map((n) => ({ address: (n.address ?? n.sub) as string, label: n.label })),
+      // Full addresses only, validated for the case's chain (the old prefix
+      // regex dropped every Solana wallet and accepted truncated labels).
+      .filter(
+        (n) =>
+          !!n.address &&
+          isLiveChain(c.chain) &&
+          isValidAddress(n.address, c.chain) &&
+          n.address !== c.primaryWallet,
+      )
+      .map((n) => ({ address: n.address as string, label: n.label })),
   ].filter((v, i, arr) => arr.findIndex((x) => x.address === v.address) === i);
 
   return (
@@ -82,7 +90,7 @@ export function WalletTracking({ c }: { c: Investigation }) {
               return (
                 <tr key={w.address} className="border-b border-border/50 last:border-0">
                   <td className="px-4 py-2.5">
-                    <AddressCell value={w.address} chain={c.chain} head={12} tail={8} className="text-muted-foreground" />
+                    <AddressCell full value={w.address} chain={c.chain} head={12} tail={8} className="text-muted-foreground" />
                   </td>
                   <td className="max-w-[220px] truncate px-4 py-2.5 text-xs">{w.label}</td>
                   <td className="px-4 py-2.5">
@@ -142,11 +150,12 @@ export function WalletTracking({ c }: { c: Investigation }) {
                 <div className="min-w-0 flex-1">
                   <div className="mono truncate text-xs">
                     {a.amount.toLocaleString(undefined, { maximumFractionDigits: 6 })} {a.asset} ·{" "}
-                    {usd(a.usd)}
+                    {/* Non-native, non-stablecoin tokens have no USD price. */}
+                    {a.unpriced ? "unpriced" : usd(a.usd)}
                   </div>
-                  <div className="mono truncate text-[0.6875rem] text-muted-foreground">
+                  <div className="mono flex min-w-0 flex-wrap items-center gap-1 text-[0.6875rem] text-muted-foreground">
                     {a.direction === "IN" ? "from" : "to"}{" "}
-                    <AddressCell
+                    <AddressCell full
                       value={a.counterparty}
                       chain={c.chain}
                       head={10}

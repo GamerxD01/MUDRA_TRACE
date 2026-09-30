@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { ArrowUpDown, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { shortAddr } from "@/lib/intel/data";
-import { AddressCell } from "@/components/intel/AddressCell";
+import { AddressCell, counterpartyName } from "@/components/intel/AddressCell";
 import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
 import { caseStats, fetchAllTransactions, queryTransactions, type CaseStats } from "@/lib/intel/db";
 import { EmptyState } from "@/components/intel/EmptyState";
@@ -246,9 +246,9 @@ function Explorer() {
       </div>
 
       <Panel bodyClassName="p-0">
-        <div className="overflow-x-auto">
+        <div className="max-h-[70vh] overflow-auto">
           <table className="w-full min-w-[1100px] text-sm">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur">
               <tr className="border-b border-border text-left">
                 <th className="px-4 py-2.5">{sortBtn("ts", "Timestamp")}</th>
                 <th className="label-xs px-4 py-2.5">Hash</th>
@@ -279,8 +279,8 @@ function Explorer() {
                     <span className={t.direction === "IN" ? "text-low" : "text-high"}>{t.direction}</span>
                   </td>
                   <td className="px-4 py-2 text-xs">
-                    <div>{t.counterpartyLabel}</div>
-                    <AddressCell
+                    <div className="mb-1">{counterpartyName(t.counterpartyLabel)}</div>
+                    <AddressCell full
                       value={t.counterparty}
                       chain={t.chain}
                       head={8}

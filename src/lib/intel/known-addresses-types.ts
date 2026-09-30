@@ -8,7 +8,14 @@ export type AddressRole =
   | "swap"
   | "defi"
   | "otc"
-  | "sanctioned";
+  | "sanctioned"
+  // Threat-labelled addresses (scam / fraud / darknet / ransomware). These
+  // previously reused the custodial "hot" role, which let them be treated as
+  // exchange contacts. "illicit" is non-service and non-custodial; threatOf()
+  // still detects them from their type.
+  | "illicit"
+  // Labelled address with no usable category — non-service, non-custodial.
+  | "unknown";
 
 
 export interface KnownAddress {

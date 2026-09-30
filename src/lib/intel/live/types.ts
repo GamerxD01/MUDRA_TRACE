@@ -1,4 +1,5 @@
 import type { Chain } from "../types";
+import type { KnownAddress } from "../known-addresses-types";
 
 export type LiveChain =
   | "Ethereum"
@@ -132,6 +133,9 @@ export interface LiveTransfer {
   asset: string;
   block: number;
   kind: "native" | "internal" | "token";
+  /** Token contract / mint, when the transfer is a token. Used to price
+   *  stablecoins only when they are the canonical issuer contract. */
+  contract?: string;
 }
 
 export interface LiveWalletPayload {
@@ -142,6 +146,9 @@ export interface LiveWalletPayload {
   balance: number;
   /** USD price of the native asset at fetch time (best effort) */
   nativePriceUsd: number;
+  /** True when the live price lookup failed and `nativePriceUsd` is a
+   *  hard-coded fallback, so USD values are approximate. */
+  priceIsFallback?: boolean;
   transfers: LiveTransfer[];
   /** true when the provider capped the returned history */
   truncated: boolean;
@@ -149,6 +156,45 @@ export interface LiveWalletPayload {
   explorer: string;
   /** Bitcoin-only: address -> cluster id from common-input-ownership grouping. */
   clusters?: Record<string, string>;
+  /** Which system produced this payload's transfer history. */
+  source: "publicaml" | "direct" | "demo";
+  /** Address (lowercased) -> synthetic KnownAddress derived from PublicAML's
+   *  own entity/cluster attribution, consulted by the graph builder as a
+   *  fallback after the curated known-address registry. */
+  entityTags?: Record<string, KnownAddress>;
+  /** PublicAML's own 0-100 AML risk score for the subject wallet, when the
+   *  live dataset answered for this chain. */
+  amlScore?: number;
+  /** Human-readable risk-taxonomy category for `amlScore`, resolved against
+   *  PublicAML's own risk-label reference list where possible. */
+  amlCategoryName?: string;
+  /** True when the direct-provider balance lookup (Etherscan/TronGrid/etc.)
+   *  failed or was unconfigured while a PublicAML-sourced payload was still
+   *  returned. `balance` is 0 in this case — it means "not fetched", not
+   *  "empty wallet". */
+  balanceUnavailable?: boolean;
+  /** PublicAML's own decomposition of `amlScore`, from /v1/enrich, used to
+   *  drive the risk-category breakdown directly for chains where PublicAML
+   *  is the score of record, instead of re-deriving it from this app's own
+   *  signal set. */
+  amlScoreBreakdown?: {
+    directExposure?: number;
+    indirectExposure?: number;
+    exposureDirection?: string;
+    propagatedSources?: {
+      category?: string;
+      source?: string;
+      hops?: number;
+      score?: number;
+      direction?: string;
+    }[];
+  };
+  /** Address (lowercased) -> PublicAML's own per-wallet aml_score, from a
+   *  batch /v1/enrich call covering the subject wallet and its top
+   *  counterparties. Lets candidate-VASP confidence use PublicAML's real
+   *  score for that specific address directly, instead of this app's own
+   *  proximity/evidence heuristics, when one is available. */
+  perAddressAmlScore?: Record<string, number>;
 }
 
 /** Iterative bounded trace result. The primary wallet is at depth 0; every

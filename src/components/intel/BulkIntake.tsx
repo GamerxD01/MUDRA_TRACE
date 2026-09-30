@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { AlertTriangle, Check, Download, Loader2, Play, RotateCcw, Square, Upload } from "lucide-react";
@@ -8,7 +8,8 @@ import { lookupWallet } from "@/lib/intel/live/chain.functions";
 import { buildLiveCase } from "@/lib/intel/live/build";
 import { detectChain, isLookupError, isValidAddress, type LiveChain } from "@/lib/intel/live/types";
 import { Mono, Panel, RiskChip } from "@/components/intel/primitives";
-import { usd } from "@/lib/intel/format";
+import { riskBand, usd } from "@/lib/intel/format";
+import { getAgencyProfile, getDraftingFloor, getMaxAddresses, getMaxHops } from "@/lib/intel/drafting-floor";
 import { cn } from "@/lib/utils";
 
 /** Wallets traced at once — kept low so free provider rate limits hold. */
@@ -29,6 +30,9 @@ interface BulkRow {
   confidence?: number | null;
   risk?: number;
   selected?: boolean;
+  /** Same gate the VASP Request Center enforces: a reachable exchange
+   *  deposit route with confidence at or above the drafting floor. */
+  draftable?: boolean;
 }
 
 function parseList(text: string): BulkRow[] {
@@ -56,19 +60,24 @@ function pad(n: number) {
   return String(n).padStart(2, "0");
 }
 
+const hex = (n: number) => crypto.randomUUID().replace(/-/g, "").slice(0, n).toUpperCase();
+
+/** New reference per batch run (random suffix — minute resolution collided). */
 function batchRef() {
   const d = new Date();
-  return `BATCH-${d.getFullYear()}-${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+  return `BATCH-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${hex(6)}`;
 }
 
 export function BulkIntake() {
   const [text, setText] = useState("");
   const [rows, setRows] = useState<BulkRow[]>([]);
-  const [ref, setRef] = useState(batchRef());
-  const [kind, setKind] = useState("Investment Fraud");
-  const [priority, setPriority] = useState<"P1" | "P2" | "P3">("P1");
+  // Optional officer-supplied prefix; empty = a fresh BATCH-… ref per run.
+  const [ref, setRef] = useState("");
+  const [lastBatch, setLastBatch] = useState<string | null>(null);
+  const [kind, setKind] = useState("Unknown Wallet");
+  const [priority, setPriority] = useState<"P1" | "P2" | "P3">("P2");
   const [fir, setFir] = useState("");
-  const [officer, setOfficer] = useState("Investigating Officer");
+  const [officer, setOfficer] = useState("");
   const [running, setRunning] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -76,6 +85,11 @@ export function BulkIntake() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const lookup = useServerFn(lookupWallet);
+  // Default officer from Settings → Agency profile.
+  useEffect(() => {
+    setOfficer((o) => o || getAgencyProfile().officer);
+  }, []);
+  const officerName = () => officer.trim() || getAgencyProfile().officer || "Unassigned";
 
   const counts = useMemo(() => {
     const c = { total: rows.length, invalid: 0, queued: 0, tracing: 0, done: 0, failed: 0 };
@@ -106,9 +120,13 @@ export function BulkIntake() {
       transfers: done.reduce((s, r) => s + (r.transfers ?? 0), 0),
       attributed: done.filter((r) => r.vasp).length,
       unhosted: done.filter((r) => !r.vasp).length,
-      highRisk: done.filter((r) => (r.risk ?? 0) >= 75).length,
+      // Same HIGH/CRITICAL band as every risk chip (not an ad-hoc 75).
+      highRisk: done.filter((r) => {
+        const b = riskBand(r.risk ?? 0);
+        return b === "HIGH" || b === "CRITICAL";
+      }).length,
       byChain: tally((r) => r.chain ?? undefined),
-      byVasp: tally((r) => r.vasp ?? (r.state === "done" ? "Unhosted / no VASP reached" : undefined)),
+      byVasp: tally((r) => r.vasp ?? (r.state === "done" ? "No VASP in traced depth" : undefined)),
     };
   }, [rows]);
 
@@ -139,25 +157,36 @@ export function BulkIntake() {
   };
 
   /** Traces one wallet and stores it as a normal case. */
-  const traceOne = async (row: BulkRow, index: number) => {
+  const traceOne = async (row: BulkRow, batch: string) => {
     if (!row.chain) return;
     update(row.key, { state: "tracing", message: undefined });
     try {
-      const res = await lookup({ data: { address: row.address, chain: row.chain } });
+      const res = await lookup({
+        data: {
+          address: row.address,
+          chain: row.chain,
+          maxDepth: getMaxHops(),
+          maxAddresses: getMaxAddresses(),
+        },
+      });
       if (isLookupError(res)) {
         update(row.key, { state: "failed", message: res.error });
         return;
       }
-      const caseId = `${ref.trim() || batchRef()}-${pad(index + 1)}`;
+      // Unique per row even across re-runs/retries of the same batch.
+      const caseId = `${batch}-${hex(6)}`;
       const built = buildLiveCase(res, {
         caseId,
         name: `${kind} — ${row.address.slice(0, 10)}…`,
         type: kind,
         priority,
         fir: fir.trim() || "—",
-        investigator: officer.trim() || "Investigating Officer",
+        investigator: officerName(),
       });
-      await addLiveCase(built);
+      if (!(await addLiveCase(built))) {
+        update(row.key, { state: "failed", message: `Case ID ${caseId} already exists` });
+        return;
+      }
       update(row.key, {
         state: "done",
         caseId: built.investigation.id,
@@ -166,7 +195,12 @@ export function BulkIntake() {
         vasp: built.investigation.vasp,
         confidence: built.investigation.confidence,
         risk: built.investigation.risk,
-        selected: !!built.investigation.vasp,
+        draftable:
+          built.investigation.verdictType === "VASP_DEPOSIT" &&
+          (built.investigation.confidence ?? 0) >= getDraftingFloor(),
+        selected:
+          built.investigation.verdictType === "VASP_DEPOSIT" &&
+          (built.investigation.confidence ?? 0) >= getDraftingFloor(),
       });
     } catch (e) {
       update(row.key, { state: "failed", message: e instanceof Error ? e.message : "Trace failed" });
@@ -183,6 +217,8 @@ export function BulkIntake() {
       return;
     }
     stopRef.current = false;
+    const batch = ref.trim() || batchRef();
+    setLastBatch(batch);
     setRunning(true);
     setStartedAt(Date.now());
     const timer = setInterval(() => setElapsed((e) => e + 1), 1000);
@@ -195,7 +231,7 @@ export function BulkIntake() {
         if (i >= targets.length) break;
         const row = targets[i];
         if (!row) break;
-        await traceOne(row, rows.findIndex((r) => r.key === row.key));
+        await traceOne(row, batch);
       }
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, targets.length) }, worker));
@@ -239,15 +275,17 @@ export function BulkIntake() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${ref || "batch"}-summary.csv`;
+    a.download = `${lastBatch ?? (ref || "batch")}-summary.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const raiseGrouped = () => {
-    const picked = rows.filter((r) => r.state === "done" && r.selected && r.vasp);
+    // Grouped disclosure used to draft for any row with a VASP name,
+    // bypassing the verdict / drafting-floor gate the Request Center applies.
+    const picked = rows.filter((r) => r.state === "done" && r.selected && r.vasp && r.draftable);
     if (!picked.length) {
-      toast.error("Select at least one attributed wallet");
+      toast.error("Select at least one wallet with an eligible exchange route (verdict VASP deposit, confidence at or above the drafting floor)");
       return;
     }
     const byVasp = new Map<string, BulkRow[]>();
@@ -256,16 +294,25 @@ export function BulkIntake() {
       list.push(r);
       byVasp.set(r.vasp as string, list);
     }
+    // One request per case (grouped by VASP) — a joined "A + B" caseId
+    // matched no real case and broke every case-scoped view of the request.
+    let drafted = 0;
     for (const [vasp, list] of byVasp) {
-      createRequest({
-        caseId: list.map((r) => r.caseId).filter(Boolean).join(" + "),
-        vasp,
-        kind: "DISCLOSURE",
-        status: "DRAFT",
-        officer: officer.trim() || "Investigating Officer",
-      });
+      for (const r of list) {
+        if (!r.caseId) continue;
+        createRequest({
+          caseId: r.caseId,
+          vasp,
+          kind: "DISCLOSURE",
+          status: "DRAFT",
+          officer: officerName(),
+        });
+        drafted++;
+      }
     }
-    toast.success(`Drafted ${byVasp.size} disclosure request${byVasp.size > 1 ? "s" : ""}`);
+    toast.success(
+      `Drafted ${drafted} disclosure request${drafted === 1 ? "" : "s"} to ${byVasp.size} VASP${byVasp.size === 1 ? "" : "s"}`,
+    );
   };
 
   const stateTone: Record<RowState, string> = {
@@ -321,9 +368,9 @@ export function BulkIntake() {
         <Panel title="Case details">
           <div className="space-y-2.5">
             {[
-              ["Batch reference", ref, setRef, "BATCH-2026-0101-1200"],
+              ["Batch reference (optional)", ref, setRef, lastBatch ?? "Auto-generated per run"],
               ["FIR / DD number", fir, setFir, "FIR 0142/2026"],
-              ["Investigating officer", officer, setOfficer, "Name"],
+              ["Investigating officer", officer, setOfficer, "Unassigned"],
             ].map(([label, value, setter, ph]) => (
               <label key={label as string} className="block">
                 <span className="label-xs">{label as string}</span>
@@ -342,7 +389,17 @@ export function BulkIntake() {
                 onChange={(e) => setKind(e.target.value)}
                 className="mt-1 h-8 w-full rounded-sm border border-border bg-surface px-2 text-xs"
               >
-                {["Investment Fraud", "Ransomware", "Darknet Market", "Sextortion", "Phishing", "Money Laundering"].map(
+                {[
+                  "Unknown Wallet",
+                  "Investment Fraud",
+                  "Ransomware Payment",
+                  "Darknet Proceeds",
+                  "Cross-Chain Laundering",
+                  "Terror Financing",
+                  "Sextortion",
+                  "Phishing",
+                  "Money Laundering",
+                ].map(
                   (k) => (
                     <option key={k}>{k}</option>
                   ),
@@ -431,7 +488,7 @@ export function BulkIntake() {
           ["Transfers indexed", summary.transfers.toLocaleString()],
           ["Value traced", usd(summary.value)],
           ["High risk wallets", `${summary.highRisk}`],
-          ["Reached a VASP / unhosted", `${summary.attributed} / ${summary.unhosted}`],
+          ["Reached a VASP / none in traced depth", `${summary.attributed} / ${summary.unhosted}`],
         ].map(([k, v]) => (
           <div key={k} className="rounded-sm border border-border bg-surface px-3 py-2">
             <div className="label-xs">{k}</div>
@@ -518,7 +575,7 @@ export function BulkIntake() {
                     <td className="px-3 py-2">
                       <Mono>{r.valueUsd != null ? usd(r.valueUsd) : "—"}</Mono>
                     </td>
-                    <td className="px-3 py-2 text-xs text-vasp">{r.vasp ?? (r.state === "done" ? "Unhosted" : "—")}</td>
+                    <td className="px-3 py-2 text-xs text-vasp">{r.vasp ?? (r.state === "done" ? "No VASP in traced depth" : "—")}</td>
                     <td className="px-3 py-2">
                       <Mono>{r.confidence != null ? `${r.confidence}%` : "—"}</Mono>
                     </td>

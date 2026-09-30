@@ -7,6 +7,8 @@
 - [x] Preserve and verify multi-chain tracing, flow visualization, risk, typologies, alerts, reports, wallet tracking, cases, and bulk analysis.
 - [x] Keep data preparation internal; add no import, conflict-review, or maintenance screens for investigators.
 - [x] Verify broader VASP identification and summarize the resulting coverage.
+- [x] Adopt PublicAML as the primary data source for Bitcoin, Ethereum, BNB Chain and Tron tracing, with silent fallback to the existing direct providers.
+- [ ] Solana needs a dedicated RPC provider — the public JSON-RPC endpoint is unreliable for account history, so the UI shows seeded demo data with a "Demo data" badge whenever the live RPC call fails.
 
 ## Security / data-access notes
 

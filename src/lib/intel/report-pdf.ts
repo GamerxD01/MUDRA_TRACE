@@ -1,10 +1,12 @@
 import type { jsPDF } from "jspdf";
 import type { Investigation, Transaction } from "@/lib/intel/types";
-import { usd, utc } from "@/lib/intel/format";
+import { DATA_SOURCES_TEXT, pts, usd, utc } from "@/lib/intel/format";
+import { getAgencyProfile } from "@/lib/intel/drafting-floor";
+import { isCaseDraftable } from "@/lib/intel/derive";
 
 /**
  * Builds a real PDF document from the case evidence (not a print of the page).
- * Layout mirrors the on-screen report: cover block plus the twelve numbered
+ * Layout mirrors the on-screen report: cover block plus the fourteen numbered
  * sections, with page breaks, page numbers and monospace address blocks.
  */
 
@@ -163,12 +165,19 @@ export async function generateReportPdf(
   // Cover block
   doc.setFillColor(13, 17, 23).rect(0, 0, ctx.w, 132, "F");
   doc.setTextColor(255).setFont("helvetica", "bold").setFontSize(9);
-  doc.text("CYBER CRIME INVESTIGATION UNIT · METRO POLICE", M, 46);
+  // Letterhead from Settings → Agency profile; never a hard-coded unit.
+  const profile = getAgencyProfile();
+  const letterhead = [profile.agency, profile.jurisdiction].filter(Boolean).join(" · ");
+  doc.text((letterhead || "Agency not configured").toUpperCase(), M, 46);
   doc.setFontSize(20).text("Blockchain Investigation Report", M, 76);
   doc.setFont("courier", "normal").setFontSize(9).setTextColor(180);
   doc.text(`${c.id}  ·  ${c.fir}  ·  generated ${utc(new Date().toISOString())}`, M, 98);
   doc.setFont("helvetica", "bold").setFontSize(8).setTextColor(255);
-  doc.text("CLASSIFIED — RESTRICTED   |   LIVE CHAIN DATA", M, 118);
+  doc.text(
+    c.dataSource === "demo" ? "CLASSIFIED — RESTRICTED   |   DEMO DATA" : "CLASSIFIED — RESTRICTED   |   LIVE CHAIN DATA",
+    M,
+    118,
+  );
   ctx.y = 164;
   doc.setTextColor(20);
 
@@ -181,8 +190,8 @@ export async function generateReportPdf(
     ctx,
     `Composite risk is ${c.riskProfile.score}/100 (${c.riskProfile.band}). ` +
       (top
-        ? `The nearest direct-deposit-accepting VASP is ${top.entityName}, ${top.hops} hops downstream, with ${top.confidence}% attribution confidence.`
-        : "No VASP candidate exceeded the attribution threshold."),
+        ? `The nearest ${top.claim === "attributed_deposit" ? "direct-deposit-accepting" : "interacting"} VASP is ${top.entityName}, ${top.hops} hops downstream, with ${top.confidence}% attribution confidence.`
+        : "No VASP candidate was identified on the traced path."),
     c.id,
   );
 
@@ -197,6 +206,14 @@ export async function generateReportPdf(
       ["Priority", c.priority],
       ["Traced value", usd(c.amountUsd)],
       ["Status", c.status],
+      [
+        "Data provenance",
+        c.dataSource === "publicaml"
+          ? "Transfers, balance and counterparties from the direct chain provider; entity attribution and AML risk score enriched from PublicAML's live dataset"
+          : c.dataSource === "demo"
+            ? "SEEDED DEMO DATA — no live source is wired for this chain; figures are synthetic"
+            : "Direct chain provider (Etherscan V2 / TronGrid / mempool.space / Solana RPC)",
+      ],
     ],
     c.id,
   );
@@ -239,7 +256,10 @@ export async function generateReportPdf(
   drawGraph(ctx, c);
 
   heading(ctx, "5. Entity identification", c.id);
-  const entities = Array.from(new Set(txs.map((t) => t.entity))).filter(Boolean);
+  // Placeholder labels for unattributed counterparties are not entities.
+  const entities = Array.from(new Set(txs.map((t) => t.entity))).filter(
+    (e) => !!e && !/^unattributed/i.test(e),
+  );
   if (entities.length) bullets(ctx, entities, c.id);
   else para(ctx, "No counterparty entities were resolved from the known-address registry.", c.id);
 
@@ -259,7 +279,7 @@ export async function generateReportPdf(
     );
     para(ctx, top.narrative, c.id);
   } else {
-    para(ctx, "No candidate VASP exceeded the attribution threshold.", c.id);
+    para(ctx, "No candidate VASP was identified on the traced path.", c.id);
   }
 
 
@@ -295,7 +315,8 @@ export async function generateReportPdf(
   if (evidence.length)
     bullets(
       ctx,
-      evidence.map((e) => `${e.matched ? "[MATCH]" : "[NO MATCH]"} ${e.label} (${e.weight}%) — ${e.detail}`),
+      // Weights are log-odds points, not percentages.
+      evidence.map((e) => `${e.matched ? "[MATCH]" : "[NOT OBSERVED]"} ${e.label} (${pts(e.weight)}) — ${e.detail}`),
       c.id,
     );
   else para(ctx, "No attribution evidence recorded.", c.id);
@@ -303,24 +324,34 @@ export async function generateReportPdf(
   heading(ctx, "11. Facts vs inference", c.id);
   bullets(ctx, [
     "FACTS — wallet address, balance, transfers, counterparties and transaction hashes are retrieved from live chain providers and public explorers.",
-    "FACTS — public entity tags are matched against a curated address registry with noted provenance.",
+    "FACTS — public entity tags come from PublicAML labels, the OpenSanctions sanctions list and a curated address registry with noted provenance.",
     "INFERENCE — attribution confidence, VASP ranking, claim strength, risk score, typologies and the drafting verdict are computed by summing per-signal log-likelihood ratios and applying a logistic transform.",
-    "EVIDENCE BASIS — each signal declares whether it is Measured (reviewed cases with n and Wilson intervals), Published prior (FATF/OFAC or open academic work such as Meiklejohn et al. 2013), or Provisional (capped placeholder pending reviewed measurement).",
+    "EVIDENCE BASIS — each signal declares whether it is a Published prior (FATF/OFAC guidance or open academic work such as Meiklejohn et al. 2013) or Provisional (a capped heuristic weight not yet calibrated against reviewed cases). Where PublicAML supplies an AML score it is blended with the local behavioural detectors.",
   ], c.id);
 
   heading(ctx, "12. Recommended action", c.id);
   para(
     ctx,
-    top && c.verdictType === "VASP_DEPOSIT"
+    // Same gate as the Requests page: verdict + officer's drafting floor.
+    top && isCaseDraftable(c)
       ? `Prepare a lawful disclosure request to ${top.entityName} for KYC records, deposit history and linked account information for deposit address ${top.depositAddress}. Where the balance remains on-platform, prepare a parallel preservation request. Neither step has been executed automatically.`
       : "Continue passive monitoring; re-run attribution after the next intelligence refresh.",
     c.id,
   );
 
-  heading(ctx, "13. Technical appendix", c.id);
+  heading(ctx, "13. Legal basis for follow-on action", c.id);
+  bullets(ctx, [
+    "Bharatiya Nagarik Suraksha Sanhita (BNSS), 2023, Section 94 — a written notice may require a Virtual Asset Service Provider to produce documents or records (KYC, deposit history, linked accounts); this supersedes the erstwhile Code of Criminal Procedure (CrPC) Section 91, which no longer applies to matters filed after 1 July 2024.",
+    "Bharatiya Sakshya Adhiniyam (BSA), 2023, Section 63 — a certificate under this section is required for the electronic records in this report (blockchain data, exported logs, screenshots) to be admissible; this supersedes the erstwhile Indian Evidence Act Section 65B.",
+    "Information Technology Act, 2000, Sections 69 / 69A / 70B — govern interception, blocking directions and CERT-In coordination where applicable; these provisions are unaffected by the 2023 criminal-law re-enactments.",
+    "Prevention of Money-Laundering Act (PMLA), 2002 — governs attachment and freezing of proceeds of crime where the predicate offence is a scheduled offence under the Act.",
+    "This section is informational, not legal advice. Confirm current section numbers, jurisdiction and procedure with the Investigating Officer or Public Prosecutor before filing any request.",
+  ], c.id);
+
+  heading(ctx, "14. Technical appendix", c.id);
   para(
     ctx,
-    `Data sources: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid (Tron), mempool.space (Bitcoin) and Solana JSON-RPC — retrieved ${utc(c.updated)}. Balances, transfers and counterparties are as reported by those sources. Entity attribution is matched against a curated public registry of exchange, mixer, bridge and swap-router addresses. For Bitcoin, common-input-ownership clustering (Meiklejohn et al. 2013) is applied to the fetched transaction set to group co-spent addresses. Attribution confidence, risk scores, typology detections and verdicts are Mudra Trace computations over that data, not third-party intelligence feeds. All timestamps UTC.`,
+    `${DATA_SOURCES_TEXT} Retrieved ${utc(c.updated)}. Balances, transfers and counterparties are as reported by those sources. For Bitcoin, common-input-ownership clustering (Meiklejohn et al. 2013) is applied to the fetched transaction set to group co-spent addresses. All timestamps UTC.`,
     c.id,
   );
 

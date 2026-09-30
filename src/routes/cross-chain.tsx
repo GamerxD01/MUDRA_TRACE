@@ -30,7 +30,7 @@ function CrossChain() {
         <PageHeader
           eyebrow="Cross-chain"
           title="Cross-Chain Intelligence"
-          description="Bridge and swap legs matched by value correspondence and timing."
+          description="Outbound transfers into bridge and cross-chain swap contracts."
         />
         <EmptyState title="No cross-chain activity" detail="Trace a wallet first — bridge and swap exposure is detected from its real transfers." />
       </>
@@ -44,7 +44,7 @@ function CrossChain() {
       <PageHeader
         eyebrow={`${c.id} · ${c.chainPath ?? c.chain}`}
         title="Cross-Chain Intelligence"
-        description="Bridge and swap legs are matched by value correspondence and timing to preserve the trail across networks."
+        description="Outbound transfers from traced wallets into known bridge and cross-chain swap contracts. The destination chain is not resolved automatically — trace the destination wallet on the receiving network to continue the trail."
         actions={
           <select
             value={c.id}
@@ -63,7 +63,7 @@ function CrossChain() {
       {hops.length === 0 ? (
         <Panel>
           <p className="text-sm text-muted-foreground">
-            No cross-chain movement detected for this case. All traced value remained on {c.chain}.
+            No transfers into known bridge or cross-chain swap contracts were found in the traced path.
           </p>
         </Panel>
       ) : (
@@ -155,7 +155,7 @@ function CrossChain() {
         </div>
       </Panel>
 
-      <Copilot activeCase={c} />
+      <Copilot key={c.id} activeCase={c} />
     </>
   );
 }

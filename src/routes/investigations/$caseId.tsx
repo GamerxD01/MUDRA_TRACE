@@ -1,8 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { getAgencyProfile } from "@/lib/intel/drafting-floor";
 import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { shortAddr } from "@/lib/intel/data";
-import { AddressCell } from "@/components/intel/AddressCell";
+import { AddressCell, CounterpartyCell, LastExchangeLine } from "@/components/intel/AddressCell";
 import { addressUrl, txUrl } from "@/lib/intel/explorer";
 import {
   addCaseNote,
@@ -12,6 +13,7 @@ import {
   useCaseNotes,
   useCases,
   useCaseTransactions,
+  useEntities,
 } from "@/lib/intel/store";
 import { WalletTracking } from "@/components/intel/WalletTracking";
 import {
@@ -29,11 +31,13 @@ import { LazyFlowGraph } from "@/components/intel/LazyFlowGraph";
 import { Copilot } from "@/components/intel/Copilot";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { severityBg, statusTone, usd, utc } from "@/lib/intel/format";
+import { pts, severityBg, statusTone, usd, utc } from "@/lib/intel/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { getDraftingFloor } from "@/lib/intel/drafting-floor";
-import { canonicalNearestVasp } from "@/lib/intel/nearest";
+import { canonicalNearestVasp, lastExchange } from "@/lib/intel/nearest";
+import { fetchAllTransactions } from "@/lib/intel/db";
+import type { Transaction } from "@/lib/intel/types";
 
 export const Route = createFileRoute("/investigations/$caseId")({
   head: ({ params }) => ({
@@ -54,20 +58,67 @@ function CaseWorkspace() {
   const { caseId } = Route.useParams();
   const cases = useCases();
   const c = cases.find((x) => x.id === caseId);
-  const txs = useCaseTransactions(caseId).slice(0, 12);
+  // "Recent" = newest first. The loaded ledger sample is ordered by USD, so
+  // slicing it directly showed the 12 largest transfers, not the latest.
+  const ledger = useCaseTransactions(caseId);
+  const txs = [...ledger].sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1)).slice(0, 12);
   const notes = useCaseNotes(caseId);
   const [draft, setDraft] = useState("");
   const navigate = useNavigate();
   const floor = getDraftingFloor();
   const candidates = c?.vaspCandidates ?? [];
   const nearestCandidate = canonicalNearestVasp(candidates);
+  const lastCandidate = lastExchange(candidates, c?.attributions[0] ?? nearestCandidate);
+  // Nearest-VASP card: the primary attribution (whose name is c.vasp) drives
+  // the address/hops shown, so name and address never come from different
+  // candidates. Fall back to the canonical nearest candidate otherwise.
+  const primaryAttr = c?.attributions[0];
+  const nearest = primaryAttr
+    ? {
+        entityName: primaryAttr.entityName,
+        depositAddress: primaryAttr.depositAddress,
+        hops: primaryAttr.hops,
+        share:
+          candidates.find(
+            (v) => v.depositAddress.toLowerCase() === primaryAttr.depositAddress.toLowerCase(),
+          )?.share ?? null,
+      }
+    : nearestCandidate
+      ? { ...nearestCandidate, share: nearestCandidate.share as number | null }
+      : undefined;
+  const entities = useEntities();
+  const entityIdFor = (name: string) =>
+    entities.find((e) => e.name.toLowerCase() === name.toLowerCase())?.id;
   const allTxs = useCaseTransactions(caseId);
+
+  // "Where the funds landed" calls a wallet terminal when it sees no outgoing
+  // transfer from it — but the loaded ledger sample is capped to the 400
+  // highest-value transactions per case, so on a large case a wallet's real
+  // (lower-value) outgoing transfer can fall outside that sample and it gets
+  // wrongly marked "end of traced path". Fetch the full ledger for this
+  // specific classification so it can't be wrong for that reason; fall back
+  // to the sample while the full fetch is in flight or if it fails.
+  const [fullTxsForDestinations, setFullTxsForDestinations] = useState<Transaction[] | null>(null);
+  useEffect(() => {
+    setFullTxsForDestinations(null);
+    if (!caseId) return;
+    let cancelled = false;
+    void fetchAllTransactions(caseId)
+      .then((rows) => {
+        if (!cancelled) setFullTxsForDestinations(rows);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [caseId]);
+  const destinationTxs = fullTxsForDestinations ?? allTxs;
 
   // Terminal wallets: addresses that received traced value and sent none onward.
   const destinations = (() => {
     const received = new Map<string, { usd: number; label: string; txCount: number; last: string }>();
     const sent = new Set<string>();
-    for (const t of allTxs) {
+    for (const t of destinationTxs) {
       if (t.to) {
         const key = t.to.toLowerCase();
         const prev = received.get(key);
@@ -120,6 +171,7 @@ function CaseWorkspace() {
         description={c.summary}
         actions={
           <>
+            {c.dataSource === "demo" ? <Tag tone="critical">DEMO DATA</Tag> : null}
             <select
               value={c.status}
               onChange={(e) => setCaseStatus(c.id, e.target.value as typeof c.status)}
@@ -165,11 +217,31 @@ function CaseWorkspace() {
         }
       />
 
+      {c.traceIncomplete ? (
+        <div className="rounded-sm border border-warning/40 bg-warning/10 px-4 py-2.5 text-xs text-warning">
+          <span className="font-semibold tracking-wide uppercase">Trace incomplete — </span>
+          {c.traceIncompleteReason ??
+            "The trace stopped before fully exploring this wallet's neighbourhood; the risk score and counterparty list reflect only what was visited."}
+        </div>
+      ) : null}
+
+      {(() => {
+        // Data-quality notes saved with the case (fallback prices, unpriced
+        // tokens, capped history) — previously shown once after tracing, then lost.
+        const notes = (c.dataWarnings ?? []).filter((w) => !/^Trace (stopped|reached)/.test(w));
+        return notes.length ? (
+          <div className="rounded-sm border border-border bg-surface/60 px-4 py-2.5 text-xs text-muted-foreground">
+            <span className="font-semibold tracking-wide text-foreground uppercase">Data notes — </span>
+            {notes.join(" · ")}
+          </div>
+        ) : null;
+      })()}
+
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
         <Panel bodyClassName="p-3">
           <div className="label-xs">Primary wallet</div>
           <div className="mt-1">
-            <AddressCell value={c.primaryWallet} chain={c.chain} head={14} tail={8} className="text-primary" />
+            <AddressCell full value={c.primaryWallet} chain={c.chain} head={14} tail={8} className="text-primary" />
           </div>
           <Link
             to="/wallet"
@@ -191,18 +263,47 @@ function CaseWorkspace() {
         </Panel>
         <Panel bodyClassName="p-3">
           <div className="label-xs">Nearest VASP</div>
-          <div className="mt-1 text-lg font-semibold text-vasp">
-            {c.vasp ?? nearestCandidate?.entityName ?? "None reached"}
+          <div className="mt-1 text-lg leading-tight font-semibold break-words text-vasp">
+            {c.vasp ?? nearest?.entityName ?? "None reached"}
           </div>
+          {/* The name above is often a PublicAML auto-generated label for an
+           *  unbranded cluster hub (e.g. "Deposit → Hub 0x0166...") that
+           *  already has the address elided inside the label text itself —
+           *  there's no more of that string to reveal. What the officer
+           *  actually needs to act on (copy, open in explorer, put in a
+           *  disclosure request) is the real deposit address, shown here in
+           *  full via the same copyable/linked control used everywhere else
+           *  in the product. */}
+          {nearest?.depositAddress ? (
+            <div className="mt-1">
+              <AddressCell full
+                value={nearest.depositAddress}
+                chain={c.chain}
+                head={14}
+                tail={8}
+                label="Deposit address"
+              />
+            </div>
+          ) : null}
           <div className="mono text-xs text-muted-foreground">
             {c.confidence
               ? `${c.confidence}% confidence${c.confidence < floor ? " · below drafting floor" : ""}${
-                  nearestCandidate ? ` · ${nearestCandidate.hops} hop${nearestCandidate.hops > 1 ? "s" : ""}` : ""
+                  nearest ? ` · ${nearest.hops} hop${nearest.hops > 1 ? "s" : ""}` : ""
                 }`
-              : nearestCandidate
-                ? `${nearestCandidate.hops} hop${nearestCandidate.hops > 1 ? "s" : ""} · ${nearestCandidate.share}% of traced value · context only`
+              : nearest
+                ? `${nearest.hops} hop${nearest.hops > 1 ? "s" : ""}${nearest.share != null ? ` · ${nearest.share}% of traced value` : ""} · context only`
                 : "No exchange reached in traced path"}
           </div>
+          {lastCandidate ? (
+            <LastExchangeLine
+              name={lastCandidate.entityName}
+              address={lastCandidate.depositAddress}
+              hops={lastCandidate.hops}
+              chain={c.chain}
+            />
+          ) : c.vasp ?? nearest ? (
+            <LastExchangeLine />
+          ) : null}
         </Panel>
         <Panel bodyClassName="p-3">
           <div className="label-xs">Traced value</div>
@@ -326,7 +427,7 @@ function CaseWorkspace() {
                       <Mono className="text-[0.6875rem] text-muted-foreground">{usd(d.usd)}</Mono>
                     </div>
                     <div className="mt-1">
-                      <AddressCell
+                      <AddressCell full
                         value={d.address}
                         chain={c.chain}
                         head={14}
@@ -368,40 +469,45 @@ function CaseWorkspace() {
 
         <TabsContent value="wallets" className="mt-4">
           <Panel title="Suspect and related wallets" bodyClassName="p-0">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left">
-                  {["Node", "Role", "Address", "Chain", "Risk"].map((h) => (
-                    <th key={h} className="label-xs px-4 py-2">
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {c.graph.nodes.map((n) => (
-                  <tr key={n.id} className="border-b border-border/50 last:border-0 hover:bg-surface/60">
-                    <td className="px-4 py-2.5 text-xs">{n.label}</td>
-                    <td className="px-4 py-2.5">
-                      <Tag tone={n.kind === "vasp" ? "vasp" : "neutral"}>{n.kind}</Tag>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <AddressCell
-                        value={n.address ?? n.sub}
-                        chain={n.chain}
-                        head={12}
-                        tail={8}
-                        className="text-muted-foreground"
-                      />
-                    </td>
-                    <td className="px-4 py-2.5 text-xs">{n.chain}</td>
-                    <td className="px-4 py-2.5">
-                      <RiskChip score={n.risk} />
-                    </td>
+            <div className="max-h-[70vh] overflow-auto">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur">
+                  <tr className="border-b border-border text-left">
+                    {["Node", "Role", "Address", "Chain", "Risk"].map((h) => (
+                      <th key={h} className="label-xs px-4 py-2">
+                        {h}
+                      </th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {c.graph.nodes.map((n) => (
+                    <tr key={n.id} className="border-b border-border/50 last:border-0 hover:bg-surface/60">
+                      <td className="px-4 py-2.5 text-xs">{n.label}</td>
+                      <td className="px-4 py-2.5">
+                        <Tag tone={n.kind === "vasp" ? "vasp" : "neutral"}>{n.kind}</Tag>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <AddressCell full
+                          value={n.address ?? n.sub}
+                          chain={n.chain}
+                          head={12}
+                          tail={8}
+                          className="text-muted-foreground"
+                        />
+                      </td>
+                      <td className="px-4 py-2.5 text-xs">{n.chain}</td>
+                      <td className="px-4 py-2.5">
+                        <RiskChip score={n.risk} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="border-t border-border px-4 py-2 label-xs text-muted-foreground">
+              {c.graph.nodes.length} wallet{c.graph.nodes.length === 1 ? "" : "s"}
+            </div>
           </Panel>
         </TabsContent>
 
@@ -415,85 +521,105 @@ function CaseWorkspace() {
             }
             bodyClassName="p-0"
           >
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left">
-                  {["Timestamp", "Hash", "Dir", "Counterparty", "Amount", "USD", "Risk"].map((h) => (
-                    <th key={h} className="label-xs px-4 py-2">
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {txs.map((t) => (
-                  <tr key={t.id} className="border-b border-border/50 last:border-0 hover:bg-surface/60">
-                    <td className="px-4 py-2">
-                      <Mono className="text-[0.6875rem] text-muted-foreground">{utc(t.timestamp)}</Mono>
-                    </td>
-                    <td className="px-4 py-2">
-                      <CopyableAddress
-                        value={t.hash}
-                        head={10}
-                        tail={6}
-                        label="Transaction hash"
-                        href={txUrl(t.chain, t.hash)}
-                        className="text-primary"
-                      />
-                    </td>
-                    <td className="px-4 py-2">
-                      <span className={t.direction === "IN" ? "text-low" : "text-high"}>
-                        {t.direction}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2 text-xs">{t.counterpartyLabel}</td>
-                    <td className="px-4 py-2">
-                      <Mono>
-                        {t.amount} {t.asset}
-                      </Mono>
-                    </td>
-                    <td className="px-4 py-2">
-                      <Mono>{usd(t.usd)}</Mono>
-                    </td>
-                    <td className="px-4 py-2">
-                      <RiskChip score={t.risk} />
-                    </td>
+            <div className="max-h-[70vh] overflow-auto">
+              <table className="w-full min-w-[900px] text-sm">
+                <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur">
+                  <tr className="border-b border-border text-left">
+                    {["Timestamp", "Hash", "Dir", "Counterparty", "Amount", "USD", "Risk"].map((h) => (
+                      <th key={h} className="label-xs px-4 py-2">
+                        {h}
+                      </th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {txs.map((t) => (
+                    <tr key={t.id} className="border-b border-border/50 last:border-0 hover:bg-surface/60">
+                      <td className="px-4 py-2">
+                        <Mono className="text-[0.6875rem] text-muted-foreground">{utc(t.timestamp)}</Mono>
+                      </td>
+                      <td className="px-4 py-2">
+                        <CopyableAddress
+                          value={t.hash}
+                          head={10}
+                          tail={6}
+                          label="Transaction hash"
+                          href={txUrl(t.chain, t.hash)}
+                          className="text-primary"
+                        />
+                      </td>
+                      <td className="px-4 py-2">
+                        <span className={t.direction === "IN" ? "text-low" : "text-high"}>
+                          {t.direction}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2">
+                        <CounterpartyCell label={t.counterpartyLabel} address={t.counterparty} chain={t.chain} />
+                      </td>
+                      <td className="px-4 py-2">
+                        <Mono>
+                          {t.amount} {t.asset}
+                        </Mono>
+                      </td>
+                      <td className="px-4 py-2">
+                        <Mono>{usd(t.usd)}</Mono>
+                      </td>
+                      <td className="px-4 py-2">
+                        <RiskChip score={t.risk} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="border-t border-border px-4 py-2 label-xs text-muted-foreground">
+              {txs.length} transaction{txs.length === 1 ? "" : "s"}
+            </div>
           </Panel>
         </TabsContent>
 
         <TabsContent value="fund flow" className="mt-4">
-          <LazyFlowGraph graph={c.graph} vaspName={c.vasp} height={600} />
+          <LazyFlowGraph graph={c.graph} vaspName={c.vasp} height={600} demoData={c.dataSource === "demo"} />
         </TabsContent>
 
         <TabsContent value="entities" className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {Array.from(new Set(c.graph.nodes.filter((n) => n.kind !== "unknown").map((n) => n.label))).map(
             (label) => {
               const n = c.graph.nodes.find((x) => x.label === label)!;
+              // Prefer the aggregated Entity Intelligence risk (same figure
+              // deriveEntities computes as Math.max across every address seen
+              // under this name) over this one representative node's own
+              // risk value — two different addresses sharing the same entity
+              // name can carry different per-address risk tags, and picking
+              // whichever node happens to be first here previously showed a
+              // DIFFERENT risk chip on this tab than the same entity's own
+              // profile page one click away via "OPEN ENTITY INTELLIGENCE".
+              const entity = entities.find((e) => e.name.toLowerCase() === label.toLowerCase());
+              const risk = entity?.risk ?? n.risk;
               return (
                 <Panel key={label} bodyClassName="p-3">
                   <div className="flex items-center justify-between">
                     <Tag tone={n.kind === "vasp" ? "vasp" : "primary"}>{n.kind}</Tag>
-                    <RiskChip score={n.risk} />
+                    <RiskChip score={risk} />
                   </div>
                   <div className="mt-2 text-sm font-semibold">{n.label}</div>
-                  <AddressCell
+                  <AddressCell full
                     value={n.address ?? n.sub}
                     chain={n.chain}
                     head={12}
                     tail={8}
                     className="text-muted-foreground"
                   />
-                  <Link
-                    to="/entities"
-                    search={{ id: "" }}
-                    className="mt-2 block text-[0.6875rem] tracking-wider text-primary hover:underline"
-                  >
-                    OPEN ENTITY INTELLIGENCE →
-                  </Link>
+                  {/* Link only when this node resolves to a real entity id. */}
+                  {entityIdFor(n.label) ? (
+                    <Link
+                      to="/entities"
+                      search={{ id: entityIdFor(n.label)! }}
+                      className="mt-2 block text-[0.6875rem] tracking-wider text-primary hover:underline"
+                    >
+                      OPEN ENTITY INTELLIGENCE →
+                    </Link>
+                  ) : null}
                 </Panel>
               );
             },
@@ -513,7 +639,18 @@ function CaseWorkspace() {
                 <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-4">
                   <div className="flex items-center gap-3">
                     <span className="mono text-lg text-muted-foreground">#{i + 1}</span>
-                    <span className="text-lg font-semibold text-vasp">{a.entityName}</span>
+                    {entityIdFor(a.entityName) ? (
+                      <Link
+                        to="/entities"
+                        search={{ id: entityIdFor(a.entityName)! }}
+                        className="text-lg font-semibold text-vasp hover:underline"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {a.entityName}
+                      </Link>
+                    ) : (
+                      <span className="text-lg font-semibold text-vasp">{a.entityName}</span>
+                    )}
                     <Tag tone="info">{a.hops} HOPS</Tag>
                     <Tag tone={a.directDeposit === "YES" ? "primary" : "neutral"}>
                       DIRECT DEPOSIT {a.directDeposit}
@@ -535,13 +672,16 @@ function CaseWorkspace() {
                           className="flex items-start gap-3 rounded-sm border border-border bg-surface/40 p-2 text-xs"
                         >
                           <span className={e.matched ? "text-low" : "text-muted-foreground"}>
-                            {e.matched ? "✓" : "✕"}
+                            {e.matched ? "✓" : "—"}
                           </span>
                           <div className="flex-1">
                             <div className="flex flex-wrap justify-between gap-2">
-                              <span className="font-semibold">{e.label}</span>
+                              <span className="font-semibold">
+                                {e.label}
+                                {e.matched ? "" : " (not observed)"}
+                              </span>
                               <span className="mono text-[0.625rem] text-foreground/70">
-                                {e.weight}% · {e.source ?? "Provisional"}
+                                {pts(e.weight)} · {e.source ?? "Provisional"}
                               </span>
                             </div>
                             <p className="mt-0.5 text-[0.6875rem] text-muted-foreground">{e.detail}</p>
@@ -557,30 +697,47 @@ function CaseWorkspace() {
 
           {c.vaspCandidates?.length ? (
             <Panel title="All VASP candidates" bodyClassName="p-0">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left">
-                    {["Rank", "Entity", "Hops", "Direction", "Role", "Share", "Confidence"].map((h) => (
-                      <th key={h} className="label-xs px-4 py-2">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {c.vaspCandidates.map((cand, i) => (
-                    <tr key={`${cand.entityName}-${i}`} className="border-b border-border/50 last:border-0">
-                      <td className="px-4 py-2 text-xs">#{i + 1}</td>
-                      <td className="px-4 py-2 text-xs font-semibold text-vasp">{cand.entityName}</td>
-                      <td className="px-4 py-2 text-xs">{cand.hops}</td>
-                      <td className="px-4 py-2 text-xs">{cand.direction ?? "—"}</td>
-                      <td className="px-4 py-2 text-xs">{cand.role ?? "—"}</td>
-                      <td className="px-4 py-2 text-xs">{cand.share}%</td>
-                      <td className="px-4 py-2 text-xs">{cand.confidence}%</td>
+              <div className="max-h-[70vh] overflow-auto">
+                <table className="w-full min-w-[640px] text-sm">
+                  <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur">
+                    <tr className="border-b border-border text-left">
+                      {["Rank", "Entity", "Hops", "Direction", "Role", "Share", "Confidence"].map((h) => (
+                        <th key={h} className="label-xs px-4 py-2">
+                          {h}
+                        </th>
+                      ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {c.vaspCandidates.map((cand, i) => (
+                      <tr key={`${cand.entityName}-${i}`} className="border-b border-border/50 last:border-0">
+                        <td className="px-4 py-2 text-xs">#{i + 1}</td>
+                        <td className="px-4 py-2 text-xs font-semibold text-vasp">
+                          {entityIdFor(cand.entityName) ? (
+                            <Link
+                              to="/entities"
+                              search={{ id: entityIdFor(cand.entityName)! }}
+                              className="hover:underline"
+                            >
+                              {cand.entityName}
+                            </Link>
+                          ) : (
+                            cand.entityName
+                          )}
+                        </td>
+                        <td className="px-4 py-2 text-xs">{cand.hops}</td>
+                        <td className="px-4 py-2 text-xs">{cand.direction ?? "—"}</td>
+                        <td className="px-4 py-2 text-xs">{cand.role ?? "—"}</td>
+                        <td className="px-4 py-2 text-xs">{cand.share}%</td>
+                        <td className="px-4 py-2 text-xs">{cand.confidence}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="border-t border-border px-4 py-2 label-xs text-muted-foreground">
+                {c.vaspCandidates.length} candidate{c.vaspCandidates.length === 1 ? "" : "s"}
+              </div>
             </Panel>
           ) : null}
 
@@ -639,13 +796,16 @@ function CaseWorkspace() {
                   className="flex items-start gap-3 rounded-sm border border-border bg-surface/60 p-2.5"
                 >
                   <span className={e.matched ? "text-low" : "text-muted-foreground"}>
-                    {e.matched ? "✓" : "✕"}
+                    {e.matched ? "✓" : "—"}
                   </span>
                   <div className="flex-1">
                     <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold">
-                      <span>{e.label}</span>
+                      <span>
+                        {e.label}
+                        {e.matched ? "" : " (not observed)"}
+                      </span>
                       <span className="mono">
-                        {e.weight}% · {e.source ?? "Provisional"}
+                        {pts(e.weight)} · {e.source ?? "Provisional"}
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">{e.detail}</p>
@@ -667,21 +827,18 @@ function CaseWorkspace() {
             </p>
             <ul className="list-disc space-y-1 pl-4">
               <li>
-                <strong>Measured</strong> — calibrated from reviewed cases with n and Wilson-score
-                confidence intervals.
-              </li>
-              <li>
                 <strong>Published prior</strong> — drawn from FATF/OFAC guidance or open academic work
                 (e.g. Meiklejohn et al. 2013 for Bitcoin common-input clustering).
               </li>
               <li>
-                <strong>Provisional</strong> — capped placeholder heuristics shown while reviewed data
-                is collected.
+                <strong>Provisional</strong> — capped heuristic weights not yet calibrated against
+                reviewed case outcomes.
               </li>
             </ul>
             <p>
-              A fresh install will show <em>NOT MEASURED / n=0</em> for any signal that has not yet
-              been calibrated. No score is silently defaulted to a preset percentage.
+              Evidence weights are log-odds points, not percentages. Where PublicAML returns an AML
+              score for the wallet, the displayed risk score blends it with the local behavioural
+              detectors.
             </p>
           </Panel>
         </TabsContent>
@@ -701,7 +858,11 @@ function CaseWorkspace() {
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!draft.trim()) return;
-                addCaseNote(c.id, c.investigator, draft);
+                addCaseNote(
+                  c.id,
+                  [getAgencyProfile().rank, getAgencyProfile().officer].filter(Boolean).join(" ") || c.investigator,
+                  draft,
+                );
                 setDraft("");
                 toast.success("Note saved to case file");
               }}
@@ -720,7 +881,7 @@ function CaseWorkspace() {
         </TabsContent>
       </Tabs>
 
-      <Copilot activeCase={c} />
+      <Copilot key={c.id} activeCase={c} />
     </>
   );
 }

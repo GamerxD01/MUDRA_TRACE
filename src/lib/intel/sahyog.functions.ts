@@ -29,7 +29,7 @@ export interface SahyogResult {
  * absent the packet is returned as export-only so nothing is faked.
  */
 export const submitToSahyog = createServerFn({ method: "POST" })
-  .inputValidator((input: SahyogPacket) => {
+  .validator((input: SahyogPacket) => {
     if (!input?.caseId || !input?.vasp) throw new Error("Incomplete request packet");
     return input;
   })

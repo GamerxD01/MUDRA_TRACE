@@ -4,11 +4,20 @@ import { useServerFn } from "@tanstack/react-start";
 import { ArrowUpRight, Radio } from "lucide-react";
 import { shortAddr } from "@/lib/intel/data";
 import { AddressCell } from "@/components/intel/AddressCell";
-import { setActiveCase, useActiveCase, useAlerts, useCases, useFeed, useStats } from "@/lib/intel/store";
+import { lastExchange } from "@/lib/intel/nearest";
+import {
+  setActiveCase,
+  useActiveCase,
+  useAgencyProfile,
+  useAlerts,
+  useCases,
+  useFeed,
+  useStats,
+} from "@/lib/intel/store";
 import { chainHealth } from "@/lib/intel/live/health.functions";
 import { workspaceStats } from "@/lib/intel/db";
 import { usd as usdFmt } from "@/lib/intel/format";
-import { CopyableAddress, Meter, Mono, PageHeader, Panel, RiskChip, StatTile, Tag } from "@/components/intel/primitives";
+import { CopyableAddress, Mono, PageHeader, Panel, RiskChip, StatTile, Tag } from "@/components/intel/primitives";
 import { Copilot } from "@/components/intel/Copilot";
 import { EmptyState } from "@/components/intel/EmptyState";
 import { severityBg, statusTone, usd } from "@/lib/intel/format";
@@ -30,6 +39,19 @@ export const Route = createFileRoute("/")({
       },
     ],
   }),
+  // Fire chainHealth server-side (but don't await/return it) on every visit
+  // to this route. This forces the fn's module through the SSR compiler so
+  // TanStack registers its server-function ID before the client ever asks
+  // for it directly — calling it for the first time from a client-only
+  // useQuery hits a startup race where the module hasn't been compiled
+  // server-side yet ("Invalid server function ID"). It must NOT be awaited
+  // or returned as loader data: chainHealth makes several live provider
+  // probes (each with its own multi-second timeout), and awaiting it here
+  // would block this route's entire SSR render — and therefore every page
+  // load/reload — on those probes finishing.
+  loader: () => {
+    void chainHealth().catch(() => undefined);
+  },
   component: CommandCenter,
 });
 
@@ -40,6 +62,7 @@ function CommandCenter() {
   const alerts = useAlerts();
   const stats = useStats();
   const navigate = useNavigate();
+  const profile = useAgencyProfile();
 
   const health = useServerFn(chainHealth);
   const { data: networks } = useQuery({
@@ -65,9 +88,9 @@ function CommandCenter() {
   return (
     <>
       <PageHeader
-        eyebrow="Cyber Crime Unit · Blockchain Intelligence"
+        eyebrow={profile.agency ? `${profile.agency} · Blockchain Intelligence` : "Blockchain Intelligence"}
         title="Blockchain Intelligence Command Center"
-        description="Automated wallet tracing, VASP attribution and laundering typology detection across Bitcoin, Ethereum, Tron, BNB Chain, Polygon and Solana — every figure below comes from a live chain query."
+        description="Automated wallet tracing, VASP attribution and laundering typology detection across Bitcoin, Ethereum, Tron, BNB Chain, Polygon and Solana — figures come from live chain queries, enriched with PublicAML labels and AML scores and OpenSanctions sanctions data, and persisted in the case database."
       />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
@@ -142,7 +165,7 @@ function CommandCenter() {
                       <div className="truncate text-xs text-muted-foreground">{c.type}</div>
                     </td>
                     <td className="px-4 py-2.5">
-                      <AddressCell value={c.primaryWallet} chain={c.chain} head={10} tail={6} className="text-muted-foreground" />
+                      <AddressCell full value={c.primaryWallet} chain={c.chain} head={10} tail={6} className="text-muted-foreground" />
                     </td>
                     <td className="px-4 py-2.5 text-xs">{c.chainPath ?? c.chain}</td>
                     <td className="px-4 py-2.5">
@@ -150,9 +173,17 @@ function CommandCenter() {
                     </td>
                     <td className="px-4 py-2.5 text-xs">
                       {c.vasp ? <span className="text-vasp">{c.vasp}</span> : <span className="text-muted-foreground">—</span>}
+                      {(() => {
+                        const last = lastExchange(c.vaspCandidates, c.attributions[0] ?? null);
+                        return last ? (
+                          <div className="mt-0.5 text-[0.625rem] text-muted-foreground">
+                            last: <span className="text-vasp">{last.entityName}</span> · {last.hops} hops
+                          </div>
+                        ) : null;
+                      })()}
                     </td>
                     <td className="px-4 py-2.5">
-                      <Mono>{c.confidence ? `${c.confidence}%` : "—"}</Mono>
+                      <Mono>{c.confidence != null ? `${c.confidence}%` : "—"}</Mono>
                     </td>
                     <td className="px-4 py-2.5">
                       <span
@@ -222,7 +253,7 @@ function CommandCenter() {
             <p className="panel-empty p-4 text-xs text-muted-foreground">No detections raised.</p>
           ) : (
             <ul>
-              {alerts.slice(0, 5).map((a) => (
+              {alerts.filter((a) => !a.ack).slice(0, 5).map((a) => (
                 <li
                   key={a.id}
                   onClick={() => openCase(a.caseId)}
@@ -253,8 +284,21 @@ function CommandCenter() {
             <ul className="space-y-2.5">
               {networks.map((n) => (
                 <li key={n.chain}>
+                  {/* Status dot + label — the old meter showed made-up fill levels. */}
                   <div className="flex items-center justify-between text-xs">
-                    <span>{n.chain}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          n.status === "CONNECTED"
+                            ? "bg-low"
+                            : n.status === "DEGRADED"
+                              ? "bg-medium"
+                              : "bg-critical",
+                        )}
+                      />
+                      {n.chain}
+                    </span>
                     <span
                       className={
                         n.status === "CONNECTED"
@@ -266,12 +310,6 @@ function CommandCenter() {
                     >
                       {n.status}
                     </span>
-                  </div>
-                  <div className="mt-1">
-                    <Meter
-                      value={n.status === "CONNECTED" ? 100 : n.status === "DEGRADED" ? 48 : 4}
-                      tone="primary"
-                    />
                   </div>
                   <div className="mono mt-1 flex justify-between text-[0.625rem] text-muted-foreground">
                     <span>{n.provider}</span>
@@ -324,7 +362,8 @@ function CommandCenter() {
         </Panel>
       </div>
 
-      {activeCase ? <Copilot activeCase={activeCase} /> : null}
+      {/* key resets the Copilot's conversation when the active case changes */}
+      {activeCase ? <Copilot key={activeCase.id} activeCase={activeCase} /> : null}
     </>
   );
 }

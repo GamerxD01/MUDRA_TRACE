@@ -1,8 +1,16 @@
 import type { RiskBand } from "./types";
 
+// Single source of truth for score -> band thresholds. build.ts's scoring
+// pipeline imports THIS function (as `band`) rather than defining its own —
+// previously build.ts had an identical-looking but numerically different
+// local band() (85/65/40) while every on-screen risk chip/gauge rendered
+// through this file's then-90/70/40 thresholds, so the SAME score could
+// legitimately show CRITICAL in the PDF report and HIGH on every dashboard
+// badge (or HIGH in the report vs MEDIUM on screen, for a 65-69 score).
+// Never redefine these thresholds anywhere else — import riskBand() instead.
 export function riskBand(score: number): RiskBand {
-  if (score >= 90) return "CRITICAL";
-  if (score >= 70) return "HIGH";
+  if (score >= 85) return "CRITICAL";
+  if (score >= 65) return "HIGH";
   if (score >= 40) return "MEDIUM";
   return "LOW";
 }
@@ -93,3 +101,24 @@ export function statusTone(status: string) {
       return "bg-primary/15 text-primary border-primary/40";
   }
 }
+
+/** Evidence weights are log-odds points, not percentages. */
+export function pts(weight: number) {
+  const n = Math.round(weight * 10) / 10;
+  return `${n >= 0 ? "+" : ""}${n} pts`;
+}
+
+/** Single description of every external source a case can draw on — used by
+ *  the report's technical appendix and the PDF so the two never drift. */
+export const DATA_SOURCES_TEXT =
+  "On-chain data: Etherscan V2 multichain API (Ethereum, BNB Chain, Polygon), TronGrid (Tron), " +
+  "mempool.space (Bitcoin) and Solana JSON-RPC. USD values use current Coinbase spot prices " +
+  "(not the historical price at the time of each transfer); stablecoins are priced at $1 only " +
+  "for their canonical issuer contracts. Entity labels and the per-wallet AML score come from " +
+  "PublicAML (Bitcoin, Ethereum, BNB Chain, Tron) and the public crypto-wallet-address-labels " +
+  "dataset (EVM chains); threat matches use OpenSanctions data — sanctions designations (OFAC SDN, " +
+  "Japan MOF, France Trésor), terror-financing seizures (Israel MOD) and ransomware payment " +
+  "addresses (Ransomwhere) — alongside a curated registry of exchange, mixer, bridge and " +
+  "swap-router addresses. Cases, ledgers, notes and requests are persisted in Supabase storage. " +
+  "Attribution confidence, risk scores (PublicAML AML score blended with local detectors), " +
+  "typology detections and verdicts are Mudra Trace computations over that data.";

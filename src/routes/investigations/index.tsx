@@ -108,9 +108,9 @@ function Investigations() {
       </div>
 
       <Panel bodyClassName="p-0">
-        <div className="overflow-x-auto">
+        <div className="max-h-[70vh] overflow-auto">
           <table className="w-full min-w-[1000px] text-sm">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur">
               <tr className="border-b border-border text-left">
                 {[
                   "Case ID",

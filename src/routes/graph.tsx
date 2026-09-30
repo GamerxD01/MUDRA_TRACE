@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { setActiveCase, useActiveCase, useCases } from "@/lib/intel/store";
-import { PageHeader } from "@/components/intel/primitives";
+import { PageHeader, Tag } from "@/components/intel/primitives";
 import { LazyFlowGraph } from "@/components/intel/LazyFlowGraph";
 import { Copilot } from "@/components/intel/Copilot";
 import { EmptyState } from "@/components/intel/EmptyState";
@@ -45,21 +45,29 @@ function GraphPage() {
         title="Fund Flow Graph"
         description="Drag to pan, scroll to zoom, click a node to inspect, double-click to collapse a branch."
         actions={
-          <select
-            value={activeCase.id}
-            onChange={(e) => setActiveCase(e.target.value)}
-            className="mono h-8 rounded-sm border border-border bg-surface px-2 text-xs"
-          >
-            {cases.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.id} — {c.type}
-              </option>
-            ))}
-          </select>
+          <>
+            {activeCase.dataSource === "demo" ? <Tag tone="critical">DEMO DATA</Tag> : null}
+            <select
+              value={activeCase.id}
+              onChange={(e) => setActiveCase(e.target.value)}
+              className="mono h-8 rounded-sm border border-border bg-surface px-2 text-xs"
+            >
+              {cases.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.id} — {c.type}
+                </option>
+              ))}
+            </select>
+          </>
         }
       />
-      <LazyFlowGraph graph={activeCase.graph} vaspName={activeCase.vasp} height={640} />
-      <Copilot activeCase={activeCase} />
+      <LazyFlowGraph
+        graph={activeCase.graph}
+        vaspName={activeCase.vasp}
+        height={640}
+        demoData={activeCase.dataSource === "demo"}
+      />
+      <Copilot key={activeCase.id} activeCase={activeCase} />
     </>
   );
 }

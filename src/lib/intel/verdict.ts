@@ -1,4 +1,6 @@
 import type { AddressRole } from "./known-addresses";
+// Single source of truth for the drafting floor (was duplicated below).
+import { getDraftingFloor } from "./drafting-floor";
 
 export type VerdictType =
   | "VASP_DEPOSIT"
@@ -17,15 +19,36 @@ export interface Verdict {
 
 const DRAFT_FLOOR = 60;
 
+// Threat-labelled addresses are never a custodial VASP, even if a label
+// source gave them an exchange-like role or type.
+const THREAT_TYPES = new Set(["Scam", "Ransomware", "Darknet", "Sanctioned"]);
 function isCustodialVasp(role?: AddressRole, type?: string): boolean {
+  if (type && THREAT_TYPES.has(type)) return false;
+  if (role === "illicit" || role === "sanctioned" || role === "unknown") return false;
   return role === "hot" || role === "deposit" || type === "VASP" || type === "Exchange";
 }
 
-function floorFromSettings(): number {
-  if (typeof window === "undefined") return DRAFT_FLOOR;
-  const v = window.localStorage.getItem("mudra-attribution-floor");
-  const n = v ? Number(v) : DRAFT_FLOOR;
-  return Number.isFinite(n) ? Math.min(95, Math.max(30, n)) : DRAFT_FLOOR;
+// Stablecoin issuers (Tether, Circle/USDC, Paxos, etc.) aren't custodial
+// VASPs — they don't hold customer deposit accounts to identify — but they
+// CAN freeze/blacklist the specific token contract balance at an address
+// via their own compliance process (e.g. Tether's blacklist function),
+// which is a real, legally actionable route distinct from both a VASP
+// disclosure/freeze request and a non-custodial dead end. `ISSUER_REACHABLE`
+// was declared in the verdict-type union and had a display label, but no
+// branch here ever produced it — any wallet reaching an issuer contract
+// (curated with role "defi"/type "Custodial Wallet", the shape used for the
+// Tether TRC-20 entry in known-addresses.ts) fell through to
+// NO_SERVABLE_ENDPOINT as if it were a dead end.
+// Issuer NAMES only. Ticker substrings ("usdt", "usdc", "busd") matched any
+// exchange hot wallet labelled e.g. "Binance USDT Hot Wallet" and turned it
+// into an issuer route. A hot/deposit (custodial exchange) role is never an
+// issuer contract either.
+const ISSUER_KEYWORDS = ["tether", "circle", "paxos", "first digital"];
+function isIssuer(name: string | null, role?: AddressRole): boolean {
+  if (!name) return false;
+  if (role === "hot" || role === "deposit") return false;
+  const n = name.toLowerCase();
+  return ISSUER_KEYWORDS.some((k) => new RegExp(`\\b${k}\\b`).test(n));
 }
 
 /** Return the verdict that governs whether a SAHYOG request may be drafted.
@@ -83,7 +106,21 @@ export function computeVerdict({
   }
 
   // Non-custodial swap routers, DEX aggregators and DeFi contracts are not
-  // reachable VASPs for a SAHYOG request.
+  // reachable VASPs for a SAHYOG request — but a stablecoin issuer contract
+  // is a different kind of non-custodial endpoint: no deposit account to
+  // subpoena, but a real, narrower freeze route via the issuer's own
+  // blacklist/compliance process. Checked before the generic non-custodial
+  // rejection so it isn't swallowed by it.
+  if (isIssuer(vaspName, knownRole)) {
+    return {
+      type: "ISSUER_REACHABLE",
+      confidenceCap: Math.min(vaspConfidence, 70),
+      gate: "No custodial deposit account exists at the issuer; only the token contract's own compliance/blacklist process applies.",
+      reason: `The traced path reaches ${vaspName}'s token contract (${vaspAddress.slice(0, 12)}…) within ${hops} hop${hops > 1 ? "s" : ""}. A freeze route exists via the issuer's own blacklist process, separate from a VASP disclosure/freeze request.`,
+      label: verdictLabel("ISSUER_REACHABLE"),
+    };
+  }
+
   if (!isCustodialVasp(knownRole, knownType)) {
     return {
       type: "NO_SERVABLE_ENDPOINT",
@@ -119,7 +156,7 @@ export function computeVerdict({
 
   // Second-hop or indirect routes: we can identify a reachable VASP but the
   // evidentiary basis is weaker.
-  const effectiveFloor = floorFromSettings();
+  const effectiveFloor = getDraftingFloor(DRAFT_FLOOR);
   if (vaspConfidence < effectiveFloor) {
     return {
       type: "INSUFFICIENT_EVIDENCE",

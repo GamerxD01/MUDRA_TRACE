@@ -8,6 +8,7 @@ import { CopyableAddress, Meter, Mono, PageHeader, Panel, Tag } from "@/componen
 import { Copilot } from "@/components/intel/Copilot";
 import { EmptyState } from "@/components/intel/EmptyState";
 import { cn } from "@/lib/utils";
+import { pts } from "@/lib/intel/format";
 
 export const Route = createFileRoute("/attribution")({
   head: () => ({
@@ -72,7 +73,7 @@ function AttributionPage() {
       {attributions.length === 0 ? (
         <Panel>
           <p className="text-sm text-muted-foreground">
-            No VASP candidate exceeded the attribution threshold. Recommend continued monitoring.
+            No VASP candidate was identified on the traced path. Recommend continued monitoring.
           </p>
         </Panel>
       ) : null}
@@ -81,6 +82,8 @@ function AttributionPage() {
         {attributions.map((a, i) => {
           const open = expanded === a.entityId;
           const matchedWeight = a.evidence.filter((e) => e.matched).reduce((s, e) => s + e.weight, 0);
+          // Weights are log-odds points; bars scale to the largest weight shown.
+          const maxWeight = Math.max(1, ...a.evidence.map((e) => Math.abs(e.weight)));
           return (
             <Panel key={a.entityId} bodyClassName="p-4">
               <div className="flex flex-wrap items-center gap-3">
@@ -98,9 +101,8 @@ function AttributionPage() {
               </div>
               <div className="mono mt-2 text-xs text-muted-foreground">
                 Deposit address{" "}
-                <AddressCell value={a.depositAddress} head={14} tail={8} /> · matched evidence
-                weight{" "}
-                {matchedWeight}%
+                <AddressCell full value={a.depositAddress} head={14} tail={8} /> · matched evidence{" "}
+                {pts(matchedWeight)}
               </div>
 
               <button
@@ -121,12 +123,17 @@ function AttributionPage() {
                         className="flex items-start gap-2.5 rounded-sm border border-border bg-surface/60 p-2.5"
                       >
                         <span className={e.matched ? "text-low" : "text-muted-foreground"}>
-                          {e.matched ? "✓" : "✕"}
+                          {e.matched ? "✓" : "—"}
                         </span>
                         <div className="flex-1">
                           <div className="flex justify-between text-xs font-semibold">
-                            <span>{e.label}</span>
-                            <span className="mono">{e.weight}%</span>
+                            <span>
+                              {e.label}
+                              {e.matched ? null : (
+                                <span className="ml-1.5 font-normal text-muted-foreground">(not observed)</span>
+                              )}
+                            </span>
+                            <span className="mono">{pts(e.weight)}</span>
                           </div>
                           <p className="mt-0.5 text-xs text-muted-foreground">{e.detail}</p>
                         </div>
@@ -142,20 +149,16 @@ function AttributionPage() {
                             <span className={e.matched ? "" : "text-muted-foreground line-through"}>
                               {e.label}
                             </span>
-                            <span className="mono">{e.weight}%</span>
+                            <span className="mono">{pts(e.weight)}</span>
                           </div>
                           <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                             <div
                               className={cn("h-full rounded-full", e.matched ? "bg-primary" : "bg-muted")}
-                              style={{ width: `${(e.weight / 35) * 100}%` }}
+                              style={{ width: `${(Math.abs(e.weight) / maxWeight) * 100}%` }}
                             />
                           </div>
                         </div>
                       ))}
-                      <div className="flex justify-between border-t border-border pt-2 text-xs font-semibold">
-                        <span>Total weight satisfied</span>
-                        <span className="mono text-primary">{matchedWeight}%</span>
-                      </div>
                     </div>
                     <p className="mt-3 rounded-sm border border-border bg-surface/60 p-2.5 text-xs leading-relaxed text-muted-foreground">
                       {a.narrative}
@@ -199,7 +202,7 @@ function AttributionPage() {
         </Panel>
       ) : null}
 
-      <Copilot activeCase={activeCase} />
+      <Copilot key={activeCase.id} activeCase={activeCase} />
     </>
   );
 }

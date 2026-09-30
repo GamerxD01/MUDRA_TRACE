@@ -53,6 +53,11 @@ export interface Wallet {
   lastActive: string;
   totalReceived: number;
   totalSent: number;
+  /** USD value received / sent across ALL priced assets (native + canonical
+   *  stablecoins). totalReceived/totalSent above are native-asset units only,
+   *  so a USDT wallet read ~0 there. */
+  totalReceivedUsd?: number;
+  totalSentUsd?: number;
   balance: number;
   asset: string;
   txCount: number;
@@ -61,6 +66,11 @@ export interface Wallet {
   vaspProximityHops: number | null;
   attributionConfidence: number | null;
   entityId?: string;
+  /** Which system produced this wallet's transfer history. */
+  dataSource?: "publicaml" | "direct" | "demo";
+  /** True when `balance` is 0 because the direct-provider balance lookup
+   *  failed or was unconfigured, not because the wallet is actually empty. */
+  balanceUnavailable?: boolean;
 }
 
 export interface Transaction {
@@ -81,6 +91,16 @@ export interface Transaction {
   risk: number;
   entity: string;
   vasp: string | null;
+  /** Stable identity of the resolved counterparty entity, when attributed —
+   *  from the SAME resolution (curated registry + Bitcoin cluster fallback +
+   *  PublicAML live tags) used to label this transaction and the fund-flow
+   *  graph, so Entity Intelligence can be built straight from transactions
+   *  instead of re-resolving with a narrower lookup that misses PublicAML-
+   *  only attributions. Null when this counterparty is unattributed. */
+  entityId: string | null;
+  entityType: EntityType | null;
+  entityKyc: "STRONG" | "PARTIAL" | "NONE" | null;
+  entityRole: string | null;
 }
 
 export interface Entity {
@@ -143,6 +163,19 @@ export interface VaspCandidate {
   role?: string;
   /** True only when the contact could ground a lawful request (outbound, custodial). */
   servable?: boolean;
+  /** Total USD value observed moving between the subject's trace and this
+   *  candidate's address (in + out). Optional only so older saved cases
+   *  (built before this field existed) still satisfy the type. Used to give
+   *  multi-hop-only entities — ones that never appear in the subject
+   *  wallet's own direct transfers, so Entity Intelligence can't compute
+   *  this from `Transaction[]` — real activity figures instead of 0. */
+  usd?: number;
+  /** Real transfer count backing `usd`, for the same reason. */
+  txCount?: number;
+  /** Unix seconds of the most recent transfer backing `usd`. Only the last
+   *  transfer is tracked upstream (see Counterparty.lastTs in build.ts), so
+   *  this is used as an approximation for both first- and last-seen. */
+  lastSeenTs?: number;
 }
 
 
@@ -287,6 +320,26 @@ export interface Investigation {
     | "NO_SERVABLE_ENDPOINT"
     | "INSUFFICIENT_EVIDENCE";
   verdictReason: string;
+  /** Which system produced the primary wallet's transfer history for this case. */
+  dataSource?: "publicaml" | "direct" | "demo";
+  /** True when the primary wallet's balance is 0 because the direct-provider
+   *  balance lookup failed or was unconfigured, not because the wallet is
+   *  actually empty. */
+  balanceUnavailable?: boolean;
+  /** True when the trace stopped at the configured hop or total-address
+   *  limit while branches remained unexplored. The risk score, typologies
+   *  and counterparty list reflect only what was actually visited — a
+   *  genuinely riskier contact beyond the cutoff (deeper than the hop
+   *  limit, or ranked outside the per-hop slots the walk keeps) would not
+   *  have been seen, and nothing here downgrades confidence in the number
+   *  shown to account for that gap. Surface this rather than presenting an
+   *  incomplete trace's score as if the full neighbourhood were explored. */
+  traceIncomplete?: boolean;
+  /** Human-readable reason, set whenever traceIncomplete is true. */
+  traceIncompleteReason?: string;
+  /** Data-quality warnings from the trace (fallback prices, unpriced tokens,
+   *  capped history…), saved with the case so every screen can show them. */
+  dataWarnings?: string[];
 }
 
 

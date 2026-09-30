@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from "react";
+import { isPricedStable } from "./stablecoins";
 import { toast } from "sonner";
 import type { Alert, Investigation, Transaction, VaspRequest, Wallet } from "./types";
 import { buildLiveCase, type BuiltLiveCase } from "./live/build";
 import { lookupWallet } from "./live/chain.functions";
 import { isLookupError, isLiveChain, type LiveChain } from "./live/types";
 import {
+  caseExists,
   clearAllCases as dbClearAllCases,
   deleteCase as dbDeleteCase,
   deleteTracked,
@@ -34,6 +36,13 @@ import {
   deriveFeed,
   deriveStats,
 } from "./derive";
+import {
+  SETTINGS_CHANGED_EVENT,
+  getAgencyProfile,
+  getMaxAddresses,
+  getMaxHops,
+  type AgencyProfile,
+} from "./drafting-floor";
 
 export interface TrackedWallet extends TrackedWalletRow {}
 
@@ -50,7 +59,13 @@ export interface LiveActivity {
   hash: string;
   time: string;
   seenAt: string;
+  /** True when the token has no known USD price (usd is 0, not "worth $0"). */
+  unpriced?: boolean;
 }
+
+// Mirrors build.ts's pricing: native asset at spot, stablecoins at face value,
+// anything else unpriced (0) rather than silently $1/token.
+// (canonical-contract stablecoin check lives in ./stablecoins)
 
 let liveCases: BuiltLiveCase[] = [];
 let acks: string[] = [];
@@ -69,6 +84,13 @@ const listeners = new Set<() => void>();
 function emit() {
   version += 1;
   listeners.forEach((l) => l());
+}
+
+// Settings (alert toggles, large-transfer threshold, drafting floor, agency
+// profile) feed derived alerts and letterheads. Bumping the store version on
+// change invalidates every memoByVersion cache and re-renders subscribers.
+if (typeof window !== "undefined") {
+  window.addEventListener(SETTINGS_CHANGED_EVENT, () => emit());
 }
 
 let hydrated = false;
@@ -146,8 +168,24 @@ export async function refreshCases() {
 
 /* ---------------- mutations ---------------- */
 
-export async function addLiveCase(built: BuiltLiveCase) {
-  liveCases = [built, ...liveCases.filter((c) => c.investigation.id !== built.investigation.id)];
+/** Adds a NEWLY traced case. Refuses (returns false) if the id is already
+ *  taken locally or in the database, so a new trace can never silently
+ *  overwrite a different case. */
+export async function addLiveCase(built: BuiltLiveCase): Promise<boolean> {
+  const id = built.investigation.id;
+  let taken = liveCases.some((c) => c.investigation.id === id);
+  if (!taken) {
+    try {
+      taken = await caseExists(id);
+    } catch {
+      /* DB unreachable — fall through; saveCase will surface the error */
+    }
+  }
+  if (taken) {
+    toast.error(`Case ID ${id} already exists — not saved. Use a different case ID.`);
+    return false;
+  }
+  liveCases = [built, ...liveCases];
   activeCaseId = built.investigation.id;
   emit();
   try {
@@ -157,6 +195,7 @@ export async function addLiveCase(built: BuiltLiveCase) {
     syncError = e instanceof Error ? e.message : "Case could not be saved to the database";
   }
   emit();
+  return true;
 }
 
 export function removeLiveCase(id: string) {
@@ -165,7 +204,13 @@ export function removeLiveCase(id: string) {
   activity = activity.filter((a) => a.caseId !== id);
   if (activeCaseId === id) activeCaseId = liveCases[0]?.investigation.id ?? null;
   emit();
-  void dbDeleteCase(id).catch(() => undefined);
+  // Optimistic delete: the case leaves the UI immediately. If the DB delete
+  // actually fails, it still exists server-side and will silently reappear
+  // on the next refreshCases()/reload with no explanation unless we say so
+  // now, while the id is still in hand.
+  void dbDeleteCase(id).catch(() => {
+    toast.error("Case removed here, but the delete didn't reach the database — it may reappear on refresh.");
+  });
 }
 
 /** Wipes the whole caseload — cases, ledgers, notes, requests and alerts. */
@@ -254,9 +299,20 @@ export async function sweepTracked(manual = false) {
   const failures: string[] = [];
 
   for (const t of targets) {
+    // Demo cases are fixtures — never re-trace them against live providers.
+    if (caseMeta(t.caseId)?.dataSource === "demo") continue;
     try {
+      // Full multi-hop re-trace with the officer's configured limits. A
+      // 1-hop (expand:false) lookup here used to overwrite the saved
+      // multi-hop case with a much thinner view.
       const res = await lookupWallet({
-        data: { address: t.address, chain: t.chain as LiveChain, expand: false },
+        data: {
+          address: t.address,
+          chain: t.chain as LiveChain,
+          expand: true,
+          maxDepth: getMaxHops(),
+          maxAddresses: getMaxAddresses(),
+        },
       });
       if (isLookupError(res)) {
         failures.push(`${t.address.slice(0, 10)}… — ${res.error}`);
@@ -273,6 +329,8 @@ export async function sweepTracked(manual = false) {
         found += fresh.length;
         const items: LiveActivity[] = fresh.map((tr) => {
           const outbound = tr.from.toLowerCase() === me;
+          const isNative = tr.asset === p.asset;
+          const isStable = isPricedStable(tr.asset, tr.contract);
           return {
             id: `${tr.hash}-${tr.ts}-${t.address}`,
             caseId: t.caseId,
@@ -281,7 +339,8 @@ export async function sweepTracked(manual = false) {
             counterparty: outbound ? tr.to : tr.from,
             amount: tr.value,
             asset: tr.asset,
-            usd: tr.asset === p.asset ? tr.value * p.nativePriceUsd : tr.value,
+            usd: isNative ? tr.value * p.nativePriceUsd : isStable ? tr.value : 0,
+            unpriced: !isNative && !isStable,
             hash: tr.hash,
             time: new Date(tr.ts * 1000).toISOString(),
             seenAt: new Date().toISOString(),
@@ -301,16 +360,29 @@ export async function sweepTracked(manual = false) {
             fir: meta.fir,
             investigator: meta.investigator,
           });
+          // Preserve officer-entered case state across the rebuild.
           rebuilt.investigation.status = meta.status;
           rebuilt.investigation.opened = meta.opened;
-          // Update in place and write only the case record — re-saving the
-          // whole ledger on every detection is what made tracking feel heavy.
+          rebuilt.investigation.notes = meta.notes;
+          rebuilt.investigation.fir = meta.fir;
+          rebuilt.investigation.priority = meta.priority;
+          rebuilt.investigation.investigator = meta.investigator;
           liveCases = liveCases.map((c) => (c.investigation.id === meta.id ? rebuilt : c));
           emit();
-          const { transactions: _tx, ...payload } = rebuilt;
-          void updateCaseStatus(meta.id, rebuilt.investigation.status, payload).catch(
-            () => undefined,
-          );
+          // Persist the FULL rebuilt case (saveCase), not just the case
+          // record via updateCaseStatus. The stripped-transactions shortcut
+          // this used to take ("write only the case record — re-saving the
+          // whole ledger on every detection is what made tracking feel
+          // heavy") saved the new risk score/verdict/confidence — all
+          // derived from the newly-detected transactions — while leaving
+          // `case_transactions` in the DB holding the OLD, pre-sweep ledger.
+          // After a reload, the case would show updated stats with no
+          // transactions in the visible ledger to justify them — an
+          // unexplained, unsupported score in a tool meant to produce
+          // evidence. This only runs when new movement was actually
+          // detected (the `fresh.length` gate above), not on every poll, so
+          // the extra write cost is bounded to genuine new activity.
+          void saveCase(rebuilt).catch(() => undefined);
         }
         toast.warning(
           `${fresh.length} new movement${fresh.length > 1 ? "s" : ""} on ${t.address.slice(0, 10)}…`,
@@ -381,7 +453,9 @@ export function ackAllAlerts() {
 export function createRequest(input: Omit<VaspRequest, "id" | "created">): VaspRequest {
   const req: VaspRequest = {
     ...input,
-    id: `REQ-${new Date().getFullYear()}-${String(requests.length + 1).padStart(4, "0")}`,
+    // Random suffix: a length-based counter collided after deletes or across
+    // officers/machines sharing the same database (upsert overwrote requests).
+    id: `REQ-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
     created: new Date().toISOString(),
   };
   requests = [req, ...requests];
@@ -564,13 +638,29 @@ export function useRequests(): VaspRequest[] {
 const memoStats = memoByVersion(() =>
   deriveStats(
     liveCases,
-    requests.filter((r) => r.status === "SENT" || r.status === "DRAFT").length,
+    // "Pending" = sent and awaiting the exchange; unsent drafts are not pending.
+    requests.filter((r) => r.status === "SENT" || r.status === "ACKNOWLEDGED").length,
   ),
 );
 
 export function useStats() {
   useVersion();
   return useSsr() ? EMPTY_STATS : memoStats();
+}
+
+/* ---------------- settings hooks ---------------- */
+
+const EMPTY_PROFILE: AgencyProfile = { agency: "", jurisdiction: "", officer: "", rank: "" };
+
+/** Officer/agency identity from Settings; re-renders on "mudra-settings-changed". */
+export function useAgencyProfile(): AgencyProfile {
+  useVersion();
+  return useSsr() ? EMPTY_PROFILE : getAgencyProfile();
+}
+
+/** Subscribe to settings changes (returns the store version). */
+export function useSettingsVersion(): number {
+  return useVersion();
 }
 
 /* ---------------- tracking hooks ---------------- */

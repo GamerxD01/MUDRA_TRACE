@@ -131,6 +131,36 @@ export async function probeChains(): Promise<ChainHealth[]> {
       }) satisfies ChainHealth,
   );
 
-  const [evm, ...rest] = await Promise.all([evmProbes, btc, tron, sol]);
+  const publicAml = timed(async () => {
+    const { fetchPublicAmlHealth, fetchPublicAmlStats } = await import("./publicaml.server");
+    const [health, stats] = await Promise.all([fetchPublicAmlHealth(), fetchPublicAmlStats()]);
+    // Require an explicit POSITIVE signal (ok === true, or status "ok"/
+    // "healthy") rather than merely the absence of a negative one. The
+    // previous check only threw when `ok` was literally `false` or
+    // `status` was a string other than "ok"/"healthy" — so a malformed or
+    // empty response (`{}`, or a body that failed to parse as JSON and
+    // came back as `{}`/undefined fields) had `ok === undefined` and
+    // `status === undefined`, tripped neither branch, and was silently
+    // reported healthy.
+    const explicitlyOk = health.ok === true || health.status === "ok" || health.status === "healthy";
+    if (!explicitlyOk) {
+      throw new Error(typeof health.status === "string" ? health.status : "malformed or empty health response");
+    }
+    return stats;
+  }).then((r) => {
+    const stats = r.value;
+    const coverage =
+      stats && typeof stats["clusters"] === "number" ? `${(stats["clusters"] as number).toLocaleString()} clusters indexed` : undefined;
+    return {
+      chain: "PublicAML",
+      status: classify(r.ms, r.value !== null),
+      latency: r.ms,
+      provider: "intelapi.publicaml.org",
+      height: 0,
+      detail: r.err ?? coverage ?? "attribution dataset reachable",
+    } satisfies ChainHealth;
+  });
+
+  const [evm, ...rest] = await Promise.all([evmProbes, btc, tron, sol, publicAml]);
   return [...evm, ...rest];
 }

@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { BuiltLiveCase } from "./live/build";
 import type { Investigation, Transaction, VaspRequest } from "./types";
 import type { Json } from "@/integrations/supabase/types";
+import { lookupKnown } from "./known-addresses";
 
 /**
  * Case store. Every traced case, its transactions, notes, requests and
@@ -80,7 +81,27 @@ export async function saveCase(built: BuiltLiveCase): Promise<void> {
   }
 }
 
+/** True when a case with this id is already stored — used by the create
+ *  path so a new trace never silently overwrites a different case. */
+export async function caseExists(id: string): Promise<boolean> {
+  const { data, error } = await supabase.from("cases").select("id").eq("id", id).limit(1);
+  if (error) throw new Error(error.message);
+  return (data ?? []).length > 0;
+}
+
 function rowToTransaction(r: Record<string, unknown>, caseId: string): Transaction {
+  const chain = String(r["chain"]) as Transaction["chain"];
+  const counterparty = String(r["counterparty"]);
+  // case_transactions has no columns yet for the full resolved identity
+  // (entityId/type/kyc/role) that build.ts now attaches to a freshly-built
+  // Transaction — those aren't persisted. Best-effort recovery against the
+  // curated registry keeps a case that's been reloaded from the database
+  // from regressing to "unattributed" for entities the curated set still
+  // knows about; a PublicAML-only attribution won't survive a reload this
+  // way (it needs a schema change to persist), but that's no worse than
+  // before this fix, and a freshly-traced case in the same session — the
+  // common case — gets the full fix via build.ts directly.
+  const known = lookupKnown(counterparty, chain);
   return {
     id: String(r["tx_id"]),
     hash: String(r["hash"]),
@@ -89,16 +110,20 @@ function rowToTransaction(r: Record<string, unknown>, caseId: string): Transacti
     direction: r["direction"] === "OUT" ? "OUT" : "IN",
     from: String(r["from_address"]),
     to: String(r["to_address"]),
-    counterparty: String(r["counterparty"]),
+    counterparty,
     counterpartyLabel: String(r["counterparty_label"] ?? ""),
     amount: Number(r["amount"] ?? 0),
     asset: String(r["asset"]),
     usd: Number(r["usd"] ?? 0),
     block: Number(r["block"] ?? 0),
-    chain: String(r["chain"]) as Transaction["chain"],
+    chain,
     risk: Number(r["risk"] ?? 0),
     entity: String(r["entity"] ?? "Unattributed"),
     vasp: (r["vasp"] as string | null) ?? null,
+    entityId: known?.entityId ?? null,
+    entityType: known?.type ?? null,
+    entityKyc: known?.kyc ?? null,
+    entityRole: known?.role ?? null,
   };
 }
 
@@ -110,7 +135,9 @@ function rowToTransaction(r: Record<string, unknown>, caseId: string): Transacti
  * Case records only, without ledgers — returns fast so the case list can paint
  * before transfers arrive.
  */
-export async function loadCaseShells(limit = 25): Promise<BuiltLiveCase[]> {
+// Was 25: older cases silently vanished from every list, selector and
+// dashboard tile while the DB strip showed the true total.
+export async function loadCaseShells(limit = 100): Promise<BuiltLiveCase[]> {
   const { data, error } = await supabase
     .from("cases")
     .select("id, payload, updated")
@@ -142,7 +169,7 @@ export async function loadCaseSamples(ids: string[]): Promise<Record<string, Tra
   return out;
 }
 
-export async function loadCases(limit = 25): Promise<BuiltLiveCase[]> {
+export async function loadCases(limit = 100): Promise<BuiltLiveCase[]> {
   const shells = await loadCaseShells(limit);
   if (!shells.length) return [];
   const samples = await loadCaseSamples(shells.map((c) => c.investigation.id));
@@ -184,11 +211,15 @@ export function normaliseCasePayload(payload: CasePayload): CasePayload {
       })),
       claim: a.claim ?? "interacts_with",
     })),
-    vaspCandidates: (inv.vaspCandidates ?? []).map((c) => ({
+    vaspCandidates: (inv.vaspCandidates ?? []).map(({ direction, role, ...c }) => ({
       ...c,
       claim: c.claim ?? "interacts_with",
-      direction: c.direction ?? "outbound",
-      role: c.role ?? "hot",
+      // Legacy candidates predate direction/role tagging — don't invent them
+      // (previously "outbound"/"hot", which made every old contact look
+      // servable). Leave unknown and never servable unless the data says so.
+      ...(direction ? { direction } : {}),
+      ...(role ? { role } : {}),
+      servable: c.servable ?? false,
     })),
     verdictType: inv.verdictType ?? "INSUFFICIENT_EVIDENCE",
     verdictReason:

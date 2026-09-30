@@ -14,6 +14,86 @@ export type Database = {
   }
   public: {
     Tables: {
+      ai_chat_cases: {
+        Row: {
+          address: string
+          chain: string
+          created_at: string
+          id: string
+          trace_snapshot: Json | null
+          updated_at: string
+        }
+        Insert: {
+          address: string
+          chain: string
+          created_at?: string
+          id?: string
+          trace_snapshot?: Json | null
+          updated_at?: string
+        }
+        Update: {
+          address?: string
+          chain?: string
+          created_at?: string
+          id?: string
+          trace_snapshot?: Json | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ai_chat_messages: {
+        Row: {
+          body: string
+          chat_case_id: string
+          created_at: string
+          id: string
+          role: string
+        }
+        Insert: {
+          body: string
+          chat_case_id: string
+          created_at?: string
+          id?: string
+          role: string
+        }
+        Update: {
+          body?: string
+          chat_case_id?: string
+          created_at?: string
+          id?: string
+          role?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_chat_messages_chat_case_id_fkey"
+            columns: ["chat_case_id"]
+            isOneToOne: false
+            referencedRelation: "ai_chat_cases"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_usage_counters: {
+        Row: {
+          bucket_key: string
+          bucket_start: string
+          count: number
+          scope: string
+        }
+        Insert: {
+          bucket_key: string
+          bucket_start: string
+          count?: number
+          scope: string
+        }
+        Update: {
+          bucket_key?: string
+          bucket_start?: string
+          count?: number
+          scope?: string
+        }
+        Relationships: []
+      }
       alert_acks: {
         Row: {
           alert_id: string
@@ -243,7 +323,15 @@ export type Database = {
           payload?: Json
           status?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "vasp_requests_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "cases"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {
@@ -263,6 +351,15 @@ export type Database = {
           transfers: number
           vasp: string
         }[]
+      }
+      try_increment_ai_usage: {
+        Args: {
+          p_bucket_key: string
+          p_bucket_start: string
+          p_limit: number
+          p_scope: string
+        }
+        Returns: boolean
       }
       workspace_stats: { Args: never; Returns: Json }
     }

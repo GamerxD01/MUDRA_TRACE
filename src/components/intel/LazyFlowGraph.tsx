@@ -12,9 +12,10 @@ interface Props {
   graph: CaseGraph;
   height?: number;
   vaspName?: string | null;
+  demoData?: boolean;
 }
 
-export function LazyFlowGraph({ graph, height = 560, vaspName }: Props) {
+export function LazyFlowGraph({ graph, height = 560, vaspName, demoData = false }: Props) {
   return (
     <Suspense
       fallback={
@@ -26,7 +27,7 @@ export function LazyFlowGraph({ graph, height = 560, vaspName }: Props) {
         </div>
       }
     >
-      <FlowGraphImpl graph={graph} height={height} vaspName={vaspName ?? null} />
+      <FlowGraphImpl graph={graph} height={height} vaspName={vaspName ?? null} demoData={demoData} />
     </Suspense>
   );
 }

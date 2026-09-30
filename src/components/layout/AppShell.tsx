@@ -24,6 +24,7 @@ import {
   hydrateLiveCases,
   sweepTracked,
   useActiveCase,
+  useAgencyProfile,
   useCases,
   useOpenAlertCount,
   useTracked,
@@ -31,6 +32,7 @@ import {
 } from "@/lib/intel/store";
 import { CommandPalette } from "@/components/intel/CommandPalette";
 import { NewInvestigation } from "@/components/intel/NewInvestigation";
+import { AiChatWidget } from "@/components/intel/AiChatWidget";
 import mudraLogo from "@/assets/mudra-logo.png";
 
 const NAV = [
@@ -77,6 +79,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const trackedWallets = useTracked();
   const tracking = useTracking();
   const openAlerts = useOpenAlertCount();
+  const profile = useAgencyProfile();
+  // Initials from the configured officer name: first + last word.
+  const nameWords = profile.officer.replace(/\./g, " ").split(/\s+/).filter(Boolean);
+  const initials = nameWords.length
+    ? (nameWords[0]![0]! + (nameWords.length > 1 ? nameWords[nameWords.length - 1]![0]! : "")).toUpperCase()
+    : "—";
+  const unitLine = [profile.agency, profile.jurisdiction].filter(Boolean).join(" · ");
+  const openCaseCount = cases.filter((c) => c.status !== "CLOSED").length;
+  const isDemo = activeCase?.dataSource === "demo";
 
   return (
     <div className="flex min-h-screen">
@@ -160,21 +171,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
           <Link
-            to="/integrations"
+            to="/investigations"
             className="flex items-center justify-between rounded-sm border border-border bg-surface/60 px-2.5 py-2 text-[0.6875rem] hover:border-primary/40"
           >
             <span className="text-muted-foreground">Open cases</span>
-            <span className="mono text-primary">{cases.length}</span>
+            <span className="mono text-primary">{openCaseCount}</span>
           </Link>
-          <div className="flex items-center gap-2 rounded-sm border border-border bg-surface/60 px-2.5 py-2">
+          {/* Officer card — from Settings → Agency profile, never hard-coded. */}
+          <Link
+            to="/settings"
+            className="flex items-center gap-2 rounded-sm border border-border bg-surface/60 px-2.5 py-2 hover:border-primary/40"
+          >
             <div className="grid size-7 place-items-center rounded-sm bg-primary/15 text-[0.625rem] font-semibold text-primary">
-              RC
+              {initials}
             </div>
-            <div className="leading-tight">
-              <div className="text-xs">Insp. R. Chandrasekhar</div>
-              <div className="text-[0.625rem] text-muted-foreground">Cyber Crime Unit · Metro</div>
+            <div className="min-w-0 leading-tight">
+              <div className="truncate text-xs">
+                {profile.officer
+                  ? [profile.rank, profile.officer].filter(Boolean).join(" ")
+                  : "Officer not configured"}
+              </div>
+              <div className="truncate text-[0.625rem] text-muted-foreground">
+                {unitLine || "Set agency in Settings"}
+              </div>
             </div>
-          </div>
+          </Link>
         </div>
       </aside>
 
@@ -190,9 +211,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               CTRL K
             </kbd>
           </button>
-          <span className="hidden items-center gap-1.5 rounded-sm border border-low/40 bg-low/10 px-2 py-1 text-[0.625rem] font-semibold tracking-wider text-low lg:flex">
-            LIVE CHAIN DATA
-          </span>
+          {isDemo ? (
+            <span className="hidden items-center gap-1.5 rounded-sm border border-medium/40 bg-medium/10 px-2 py-1 text-[0.625rem] font-semibold tracking-wider text-medium lg:flex">
+              DEMO DATA
+            </span>
+          ) : (
+            <span className="hidden items-center gap-1.5 rounded-sm border border-low/40 bg-low/10 px-2 py-1 text-[0.625rem] font-semibold tracking-wider text-low lg:flex">
+              LIVE CHAIN DATA
+            </span>
+          )}
           {trackedWallets.length > 0 ? (
             <button
               onClick={() => void sweepTracked(true)}
@@ -209,6 +236,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           ) : null}
 
+          <AiChatWidget />
           <NewInvestigation />
         </header>
         <main className="mx-auto min-w-0 w-full max-w-[1600px] flex-1 space-y-5 p-5 lg:p-6">{children}</main>

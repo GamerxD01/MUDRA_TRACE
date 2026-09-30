@@ -85,7 +85,7 @@ export function Tag({
   className,
 }: {
   children: ReactNode;
-  tone?: "neutral" | "primary" | "vasp" | "info" | "success" | "warning";
+  tone?: "neutral" | "primary" | "vasp" | "info" | "success" | "warning" | "critical";
   className?: string;
 }) {
   const tones = {
@@ -95,6 +95,7 @@ export function Tag({
     info: "border-info/40 bg-info/10 text-info",
     success: "border-success/40 bg-success/10 text-success",
     warning: "border-warning/40 bg-warning/10 text-warning",
+    critical: "border-critical/40 bg-critical/10 text-critical",
   };
 
   return (
@@ -156,13 +157,17 @@ export function Meter({
   value: number;
   tone?: "primary" | "risk";
 }) {
+  // Kept in lockstep with riskBand() in lib/intel/format.ts (85/65/40) — this
+  // used to hardcode a different 90/70/40 ladder, which is exactly the kind
+  // of independent threshold that let a meter and a RiskChip disagree about
+  // the same score. Route through riskBand() rather than inlining numbers.
   const color =
     tone === "risk"
-      ? value >= 90
+      ? riskBand(value) === "CRITICAL"
         ? "bg-critical"
-        : value >= 70
+        : riskBand(value) === "HIGH"
           ? "bg-high"
-          : value >= 40
+          : riskBand(value) === "MEDIUM"
             ? "bg-medium"
             : "bg-low"
       : "bg-primary";
@@ -234,6 +239,7 @@ export function CopyableAddress({
   className,
   href,
   label,
+  full = false,
 }: {
   value: string;
   head?: number;
@@ -243,6 +249,9 @@ export function CopyableAddress({
   href?: string;
   /** Accessible noun used in the copy confirmation. */
   label?: string;
+  /** Show the complete value inside a bordered box that scrolls horizontally
+   *  instead of shortening it with an ellipsis. */
+  full?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   if (!value) return <Mono className={className ?? ""}>—</Mono>;
@@ -272,6 +281,44 @@ export function CopyableAddress({
     toast.success(`${label ?? "Address"} copied`);
     window.setTimeout(() => setCopied(false), 1400);
   };
+
+  const text = full ? value : shortAddr(value, head, tail);
+  const copyButton = (
+    <button
+      type="button"
+      onClick={copy}
+      title={`Copy ${value}`}
+      aria-label={`Copy ${label ?? "address"} ${value}`}
+      className="shrink-0 rounded-sm border border-border p-0.5 text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+    >
+      {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+    </button>
+  );
+
+  if (full) {
+    return (
+      <span className="inline-flex max-w-full items-center gap-1 align-middle">
+        <span
+          className="block min-w-0 max-w-[22rem] overflow-x-auto whitespace-nowrap rounded-sm border border-border bg-surface/60 px-2 py-1 [scrollbar-width:thin]"
+          title={value}
+        >
+          {href ? (
+            <a
+              href={href}
+              target="_blank"
+              rel="noreferrer noopener"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Mono className={cn("select-all hover:underline", className)}>{text}</Mono>
+            </a>
+          ) : (
+            <Mono className={cn("select-all", className)}>{text}</Mono>
+          )}
+        </span>
+        {copyButton}
+      </span>
+    );
+  }
 
   return (
     <span className="inline-flex max-w-full items-center gap-1 align-middle">
