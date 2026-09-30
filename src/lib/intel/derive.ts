@@ -62,6 +62,17 @@ export function deriveEntities(cases: BuiltLiveCase[]): (Entity & { kycKnown: bo
     Entity & { kycKnown: boolean; _addrs: Set<string>; _hot: Set<string>; _dep: Set<string> }
   >();
 
+  // Same real-world entity can arrive under different casing depending on
+  // which source named it (a transaction's resolved label, a vaspCandidate's
+  // entityName, a graph node's label) — "Kraken" vs "KRAKEN", "Bullish.com"
+  // vs "BULLISH.COM". Without a name-based index, each spelling gets its own
+  // map entry and the same exchange shows up twice (or three times) in the
+  // list. This index is kept live across all three passes below (and updated
+  // the moment an entity is created), unlike a one-time snapshot, so it also
+  // catches a later case introducing a differently-cased spelling of a name
+  // an earlier case already added.
+  const nameIndex = new Map<string, string>(); // lowercased name -> entityId used in `map`
+
   for (const c of cases) {
     for (const t of c.transactions) {
       // Use the identity already resolved onto the transaction at build
@@ -74,10 +85,12 @@ export function deriveEntities(cases: BuiltLiveCase[]): (Entity & { kycKnown: bo
       // found nothing and reported "No entities observed yet" even though
       // dozens of entities were actually attributed in the trace.
       if (!t.entityId) continue;
-      const entityId = t.entityId;
+      const nameLower = t.entity.toLowerCase();
+      const entityId = nameIndex.get(nameLower) ?? t.entityId;
       const addr = t.counterparty.toLowerCase();
       let e = map.get(entityId);
       if (!e) {
+        nameIndex.set(nameLower, entityId);
         e = {
           id: entityId,
           name: t.entity,
@@ -128,13 +141,11 @@ export function deriveEntities(cases: BuiltLiveCase[]): (Entity & { kycKnown: bo
   // in as minimal entity records (keyed by name, matching how the
   // Attribution tab looks entities up) so every name shown elsewhere also
   // resolves to a real Entity Intelligence profile instead of a dead link.
-  const namedEntities = new Set([...map.values()].map((e) => e.name.toLowerCase()));
   for (const c of cases) {
     const inv = c.investigation;
     for (const cand of inv.vaspCandidates) {
       const nameLower = cand.entityName.toLowerCase();
-      if (namedEntities.has(nameLower)) continue; // already has a full profile
-      const entityId = `vasp:${nameLower.replace(/[^a-z0-9]/g, "")}`;
+      const entityId = nameIndex.get(nameLower) ?? `vasp:${nameLower.replace(/[^a-z0-9]/g, "")}`;
       // Only the last transfer against this candidate's address is tracked
       // upstream (Counterparty.lastTs in build.ts), so it's used as a stand-in
       // for both first- and last-seen — an approximation, not an exact
@@ -142,6 +153,7 @@ export function deriveEntities(cases: BuiltLiveCase[]): (Entity & { kycKnown: bo
       const candTs = cand.lastSeenTs ? new Date(cand.lastSeenTs * 1000).toISOString() : undefined;
       let e = map.get(entityId);
       if (!e) {
+        nameIndex.set(nameLower, entityId);
         e = {
           id: entityId,
           name: cand.entityName,
@@ -207,8 +219,8 @@ export function deriveEntities(cases: BuiltLiveCase[]): (Entity & { kycKnown: bo
       const entityType = GRAPH_KIND_TYPE[node.kind];
       if (!entityType) continue; // suspect/unknown/intermediary/deposit/hot are wallet roles, not entities
       const nameLower = node.label.toLowerCase();
-      if (namedEntities.has(nameLower)) continue; // already has a full profile from an earlier pass
-      const entityId = `graph:${entityType.toLowerCase()}:${nameLower.replace(/[^a-z0-9]/g, "")}`;
+      const entityId =
+        nameIndex.get(nameLower) ?? `graph:${entityType.toLowerCase()}:${nameLower.replace(/[^a-z0-9]/g, "")}`;
 
       // Sum the edges actually touching this node for real activity figures —
       // edges landing on it are value flowing into the entity, edges leaving
@@ -225,6 +237,7 @@ export function deriveEntities(cases: BuiltLiveCase[]): (Entity & { kycKnown: bo
 
       let e = map.get(entityId);
       if (!e) {
+        nameIndex.set(nameLower, entityId);
         e = {
           id: entityId,
           name: node.label,
