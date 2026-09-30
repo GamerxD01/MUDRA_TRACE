@@ -16,7 +16,6 @@ import { Route as BulkRouteImport } from './routes/bulk'
 import { Route as CrossChainRouteImport } from './routes/cross-chain'
 import { Route as EntitiesRouteImport } from './routes/entities'
 import { Route as GraphRouteImport } from './routes/graph'
-import { Route as IntegrationsRouteImport } from './routes/integrations'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RequestsRouteImport } from './routes/requests'
 import { Route as RiskRouteImport } from './routes/risk'
@@ -59,11 +58,6 @@ const EntitiesRoute = EntitiesRouteImport.update({
 const GraphRoute = GraphRouteImport.update({
   id: '/graph',
   path: '/graph',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const IntegrationsRoute = IntegrationsRouteImport.update({
-  id: '/integrations',
-  path: '/integrations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReportsRoute = ReportsRouteImport.update({
@@ -115,7 +109,6 @@ export interface FileRoutesByFullPath {
   '/cross-chain': typeof CrossChainRoute
   '/entities': typeof EntitiesRoute
   '/graph': typeof GraphRoute
-  '/integrations': typeof IntegrationsRoute
   '/reports': typeof ReportsRoute
   '/requests': typeof RequestsRoute
   '/risk': typeof RiskRoute
@@ -133,7 +126,6 @@ export interface FileRoutesByTo {
   '/cross-chain': typeof CrossChainRoute
   '/entities': typeof EntitiesRoute
   '/graph': typeof GraphRoute
-  '/integrations': typeof IntegrationsRoute
   '/reports': typeof ReportsRoute
   '/requests': typeof RequestsRoute
   '/risk': typeof RiskRoute
@@ -152,7 +144,6 @@ export interface FileRoutesById {
   '/cross-chain': typeof CrossChainRoute
   '/entities': typeof EntitiesRoute
   '/graph': typeof GraphRoute
-  '/integrations': typeof IntegrationsRoute
   '/reports': typeof ReportsRoute
   '/requests': typeof RequestsRoute
   '/risk': typeof RiskRoute
@@ -172,7 +163,6 @@ export interface FileRouteTypes {
     | '/cross-chain'
     | '/entities'
     | '/graph'
-    | '/integrations'
     | '/reports'
     | '/requests'
     | '/risk'
@@ -190,7 +180,6 @@ export interface FileRouteTypes {
     | '/cross-chain'
     | '/entities'
     | '/graph'
-    | '/integrations'
     | '/reports'
     | '/requests'
     | '/risk'
@@ -208,7 +197,6 @@ export interface FileRouteTypes {
     | '/cross-chain'
     | '/entities'
     | '/graph'
-    | '/integrations'
     | '/reports'
     | '/requests'
     | '/risk'
@@ -227,7 +215,6 @@ export interface RootRouteChildren {
   CrossChainRoute: typeof CrossChainRoute
   EntitiesRoute: typeof EntitiesRoute
   GraphRoute: typeof GraphRoute
-  IntegrationsRoute: typeof IntegrationsRoute
   ReportsRoute: typeof ReportsRoute
   RequestsRoute: typeof RequestsRoute
   RiskRoute: typeof RiskRoute
@@ -287,13 +274,6 @@ declare module '@tanstack/react-router' {
       path: '/graph'
       fullPath: '/graph'
       preLoaderRoute: typeof GraphRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/integrations': {
-      id: '/integrations'
-      path: '/integrations'
-      fullPath: '/integrations'
-      preLoaderRoute: typeof IntegrationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reports': {
@@ -363,7 +343,6 @@ const rootRouteChildren: RootRouteChildren = {
   CrossChainRoute: CrossChainRoute,
   EntitiesRoute: EntitiesRoute,
   GraphRoute: GraphRoute,
-  IntegrationsRoute: IntegrationsRoute,
   ReportsRoute: ReportsRoute,
   RequestsRoute: RequestsRoute,
   RiskRoute: RiskRoute,
