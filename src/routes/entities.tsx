@@ -70,7 +70,7 @@ function Entities() {
       <PageHeader
         eyebrow="Entity explorer"
         title="Entity Intelligence"
-        description="Every profile below is aggregated from counterparties actually observed in your live traces."
+        description="Every VASP, mixer, bridge, DeFi protocol and OTC desk actually found in your live traces — at any hop depth, not just the subject wallet's direct counterparties."
       />
 
       <div className="flex flex-wrap gap-1">

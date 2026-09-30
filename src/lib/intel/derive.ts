@@ -3,7 +3,9 @@ import type {
   Attribution,
   Chain,
   Entity,
+  EntityType,
   FeedEvent,
+  GraphNode,
   Transaction,
 } from "./types";
 import type { BuiltLiveCase } from "./live/build";
@@ -177,6 +179,83 @@ export function deriveEntities(cases: BuiltLiveCase[]): (Entity & { kycKnown: bo
         if (candTs < e.firstSeen) e.firstSeen = candTs;
         if (candTs > e.lastSeen) e.lastSeen = candTs;
       }
+    }
+  }
+
+  // Even the vaspCandidates pass above only folds in VASP-type attributions.
+  // A bridge, DeFi protocol, mixer or OTC desk discovered deeper in the trace
+  // walk (not among the subject's own top-12 direct counterparties, and never
+  // promoted into the VASP-only vaspCandidates list) still gets drawn onto the
+  // Fund Flow graph with its resolved kind — so it's real, attributed intel,
+  // just invisible here. Fold in every non-wallet-role node from every case's
+  // graph (built from the FULL multi-hop trace walk, not a capped sample) so
+  // Entity Intelligence actually lists everything found, at any hop depth.
+  const GRAPH_KIND_TYPE: Partial<Record<GraphNode["kind"], EntityType>> = {
+    vasp: "VASP",
+    mixer: "Mixer",
+    bridge: "Bridge",
+    defi: "DeFi",
+    swap: "DeFi",
+    otc: "OTC",
+    sanctioned: "Sanctioned",
+  };
+  for (const c of cases) {
+    const inv = c.investigation;
+    const graph = inv.graph;
+    if (!graph) continue;
+    for (const node of graph.nodes) {
+      const entityType = GRAPH_KIND_TYPE[node.kind];
+      if (!entityType) continue; // suspect/unknown/intermediary/deposit/hot are wallet roles, not entities
+      const nameLower = node.label.toLowerCase();
+      if (namedEntities.has(nameLower)) continue; // already has a full profile from an earlier pass
+      const entityId = `graph:${entityType.toLowerCase()}:${nameLower.replace(/[^a-z0-9]/g, "")}`;
+
+      // Sum the edges actually touching this node for real activity figures —
+      // edges landing on it are value flowing into the entity, edges leaving
+      // it are value flowing onward (the same "received / sent" framing used
+      // above, applied at this node's position in the flow rather than only
+      // relative to the subject wallet, since a deep node's counterpart may
+      // itself be another intermediary, not the subject).
+      const touching = graph.edges.filter((edge) => edge.from === node.id || edge.to === node.id);
+      const inUsd = touching.filter((edge) => edge.to === node.id).reduce((s, edge) => s + edge.usd, 0);
+      const outUsd = touching.filter((edge) => edge.from === node.id).reduce((s, edge) => s + edge.usd, 0);
+      const timestamps = touching.map((edge) => edge.timestamp).sort();
+      const firstTs = timestamps[0] ?? inv.opened;
+      const lastTs = timestamps[timestamps.length - 1] ?? inv.updated;
+
+      let e = map.get(entityId);
+      if (!e) {
+        e = {
+          id: entityId,
+          name: node.label,
+          type: entityType,
+          chains: [],
+          jurisdiction: "—",
+          addresses: 0,
+          hotWallets: 0,
+          depositWallets: 0,
+          coldWallets: 0,
+          incomingUsd: 0,
+          outgoingUsd: 0,
+          risk: node.risk,
+          firstSeen: firstTs,
+          lastSeen: lastTs,
+          kyc: "NONE",
+          kycKnown: false,
+          notes: "Discovered at a deeper hop in the trace's fund-flow graph, not in a direct transfer with the subject wallet.",
+          _addrs: new Set<string>(),
+          _hot: new Set<string>(),
+          _dep: new Set<string>(),
+        };
+        map.set(entityId, e);
+      }
+      if (node.address) e._addrs.add(node.address.toLowerCase());
+      if (!e.chains.includes(node.chain)) e.chains.push(node.chain);
+      e.incomingUsd += inUsd;
+      e.outgoingUsd += outUsd;
+      e.risk = Math.max(e.risk, node.risk);
+      if (firstTs < e.firstSeen) e.firstSeen = firstTs;
+      if (lastTs > e.lastSeen) e.lastSeen = lastTs;
     }
   }
 
