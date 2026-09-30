@@ -141,6 +141,19 @@ export function deriveEntities(cases: BuiltLiveCase[]): (Entity & { kycKnown: bo
   // in as minimal entity records (keyed by name, matching how the
   // Attribution tab looks entities up) so every name shown elsewhere also
   // resolves to a real Entity Intelligence profile instead of a dead link.
+  // The curated registry only ever tags an address `type: "VASP"` or
+  // `type: "Bridge"` — every `role: "bridge"` entry is also `type: "Bridge"`,
+  // never VASP — so hardcoding "VASP" below mistyped every bridge-role
+  // candidate that only reached Entity Intelligence through vaspCandidates
+  // (Across Protocol showed up under the VASP filter, not Bridge). Mixer and
+  // DeFi roles get the same role-aware treatment for the same reason, even
+  // though the current registry has no such candidates yet.
+  const CANDIDATE_ROLE_TYPE: Partial<Record<string, EntityType>> = {
+    bridge: "Bridge",
+    mixer: "Mixer",
+    defi: "DeFi",
+    swap: "DeFi",
+  };
   for (const c of cases) {
     const inv = c.investigation;
     for (const cand of inv.vaspCandidates) {
@@ -157,7 +170,7 @@ export function deriveEntities(cases: BuiltLiveCase[]): (Entity & { kycKnown: bo
         e = {
           id: entityId,
           name: cand.entityName,
-          type: "VASP",
+          type: (cand.role && CANDIDATE_ROLE_TYPE[cand.role]) || "VASP",
           chains: [],
           jurisdiction: "—",
           addresses: 0,
