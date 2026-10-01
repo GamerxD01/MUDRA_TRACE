@@ -698,6 +698,11 @@ export const LABELLED_GROUPS: KnownAddressGroup[] = [
   },
   {
     chain: "Ethereum",
+    info: {"name":"WazirX (India)","entityId":"wazirx","type":"VASP","role":"hot","risk":30,"kyc":"STRONG","source":"Etherscan public name tag","confidence":"high","dateAdded":"2026-10-01"},
+    addresses: ["0x27fd43babfbe83a81d14665b1a6fb8030a60c9b4","0x7db77e4c967c95a5a9e2ec57ec21788dab481893"],
+  },
+  {
+    chain: "Ethereum",
     info: {"name":"Wintermute","entityId":"wintermute","type":"VASP","role":"deposit","risk":34,"kyc":"PARTIAL","source":"dawsbot/eth-labels (Etherscan-family public tags)","confidence":"high","dateAdded":"2026-09-11"},
     addresses: ["0x18ec285a48499a67a35bf38ecfa17542e94c603a"],
   },
