@@ -1,13 +1,5 @@
 export type Chain =
-  | "Bitcoin"
-  | "Ethereum"
-  | "Tron"
-  | "BNB Chain"
-  | "Solana"
-  | "Polygon"
-  | "Litecoin"
-  | "Avalanche";
-
+  "Bitcoin" | "Ethereum" | "Tron" | "BNB Chain" | "Solana" | "Polygon" | "Litecoin" | "Avalanche";
 
 export type EntityType =
   | "VASP"
@@ -26,13 +18,7 @@ export type EntityType =
 export type RiskBand = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 
 export type CaseStatus =
-  | "NEW"
-  | "ANALYZING"
-  | "ATTRIBUTED"
-  | "UNDER REVIEW"
-  | "REQUEST SENT"
-  | "FROZEN"
-  | "CLOSED";
+  "NEW" | "ANALYZING" | "ATTRIBUTED" | "UNDER REVIEW" | "REQUEST SENT" | "FROZEN" | "CLOSED";
 
 export interface Wallet {
   address: string;
@@ -177,7 +163,6 @@ export interface VaspCandidate {
    *  this is used as an approximation for both first- and last-seen. */
   lastSeenTs?: number;
 }
-
 
 export interface GraphNode {
   id: string;
@@ -342,8 +327,6 @@ export interface Investigation {
   dataWarnings?: string[];
 }
 
-
-
 export interface Alert {
   id: string;
   severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
@@ -363,11 +346,25 @@ export interface FeedEvent {
   tone: "info" | "risk" | "success";
 }
 
+/**
+ * DISCLOSURE  — Sec. 94 BNSS, 2023 summons: a direct ask to the VASP for
+ *               subscriber/transaction records. Police may issue this
+ *               themselves during investigation.
+ * ATTACHMENT  — Sec. 107 BNSS, 2023 application: NOT sent to the VASP.
+ *               Courts (Kerala/Bombay/Delhi HC) have held police have no
+ *               power to unilaterally debit-freeze under Sec. 106 BNSS —
+ *               attachment of proceeds of crime requires a Magistrate's
+ *               order under Sec. 107, with an ex-parte route under 107(4)
+ *               when notice would defeat the object of attachment. This
+ *               generates the application filed before that Magistrate.
+ * CERTIFICATE — Sec. 63(4) BSA, 2023 certificate of authenticity for the
+ *               trace report itself, so it's admissible as evidence.
+ */
 export interface VaspRequest {
   id: string;
   caseId: string;
   vasp: string;
-  kind: "DISCLOSURE" | "FREEZE";
+  kind: "DISCLOSURE" | "ATTACHMENT" | "CERTIFICATE";
   status: "DRAFT" | "SENT" | "ACKNOWLEDGED" | "COMPLIED" | "REJECTED";
   created: string;
   officer: string;

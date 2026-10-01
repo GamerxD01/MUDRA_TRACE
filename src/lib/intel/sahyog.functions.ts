@@ -3,7 +3,9 @@ import { createServerFn } from "@tanstack/react-start";
 export interface SahyogPacket {
   requestId: string;
   caseId: string;
-  kind: "DISCLOSURE" | "FREEZE";
+  /** Only DISCLOSURE (Sec. 94 BNSS) packets are actually transmitted via
+   *  SAHYOG — see VaspRequest for why ATTACHMENT and CERTIFICATE are not. */
+  kind: "DISCLOSURE" | "ATTACHMENT" | "CERTIFICATE";
   vasp: string;
   depositAddress: string;
   subjectWallet: string;
@@ -56,7 +58,11 @@ export const submitToSahyog = createServerFn({ method: "POST" })
       });
       const text = await res.text();
       if (!res.ok) {
-        return { delivered: false, reference: null, message: `SAHYOG rejected the packet (${res.status}): ${text.slice(0, 200)}` };
+        return {
+          delivered: false,
+          reference: null,
+          message: `SAHYOG rejected the packet (${res.status}): ${text.slice(0, 200)}`,
+        };
       }
       let reference: string | null = null;
       try {
