@@ -289,6 +289,7 @@ const RISK_FLOOR_TYPOLOGY_IDS = new Set([
   "dormancy",
   "peel",
   "chainhop",
+  "deep-trace",
 ]);
 
 /** Categories a floor-eligible typology id's own severity should also raise,
@@ -314,6 +315,8 @@ function typologyFloorCategories(id: string): string[] {
     case "chainhop":
       // Mirrors signalCategories()'s own "chainhop" mapping (same file).
       return ["Cross-Chain Risk", "Laundering Risk"];
+    case "deep-trace":
+      return ["Behavioural Risk", "Laundering Risk"];
     default:
       return [];
   }
@@ -560,15 +563,33 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
 
   const bridges = cps.filter((c) => c.known?.role === "bridge");
   if (bridges.length) {
+    // Distinct bridge SERVICES touched, not just repeat transfers through the
+    // same one — routing through several different bridges is more
+    // deliberately evasive than many hops through one, so it earns a higher
+    // severity the way rapid/layering already scale by count below.
+    const distinctBridges = new Set(bridges.map((b) => b.known?.name ?? b.address));
+    const bridgeNames = [...new Set(bridges.map((b) => b.known?.name).filter(Boolean))];
     out.push(
       makeTypology(
         "bridge",
         "Bridge Obfuscation",
-        "MEDIUM",
-        `${bridges.reduce((s, b) => s + b.txCount, 0)} transfers via ${bridges[0]!.known?.name}`,
-        "Funds entered a cross-chain bridge contract; the destination chain is not resolved here.",
+        distinctBridges.size >= 2 ? "HIGH" : "MEDIUM",
+        `${bridges.reduce((s, b) => s + b.txCount, 0)} transfers via ${
+          bridgeNames.length > 1 ? `${distinctBridges.size} distinct bridges (${bridgeNames.join(", ")})` : bridges[0]!.known?.name
+        }`,
+        distinctBridges.size >= 2
+          ? "Funds entered multiple distinct cross-chain bridge contracts; the destination chain is not resolved here. Spreading transfers across several bridge services is a stronger evasion signal than repeated use of one."
+          : "Funds entered a cross-chain bridge contract; the destination chain is not resolved here.",
         [
-          newSignal("bridge", "Cross-chain bridge exposure", "transaction-patterns", BRIDGE_SOURCE, true),
+          newSignal(
+            "bridge",
+            distinctBridges.size >= 2
+              ? `Cross-chain bridge exposure across ${distinctBridges.size} distinct bridges`
+              : "Cross-chain bridge exposure",
+            "transaction-patterns",
+            BRIDGE_SOURCE,
+            true,
+          ),
         ],
       ),
     );
@@ -828,6 +849,55 @@ function detectTypologies(p: LiveWalletPayload, cps: Counterparty[]): Typology[]
   }
 
   return out;
+}
+
+/** Hop distance at which a trace that still hasn't reached any attributable
+ *  endpoint is itself treated as evasive — distinct from the per-typology
+ *  severity scaling above (rapid/layering/bridge), none of which can see
+ *  this: detectTypologies() only ever receives the subject wallet's own
+ *  direct counterparties (`cps`), never the full multi-hop `trace` tree, so
+ *  hop-depth has to be detected separately, in buildLiveCase() where the
+ *  full trace (with each node's real depth) is in scope. */
+const DEEP_TRACE_HOP_THRESHOLD = 6;
+
+/** Funds that took an unusually large number of hops before the trace ran
+ *  out (hit the subject's own counterparty list or the configured cutoff)
+ *  without ever reaching a servable VASP endpoint. This is a NEW signal —
+ *  no prior typology here captures hop-depth itself, only counts of
+ *  specific entity types (mixers, bridges) at the subject's own first hop.
+ *  Wired into both `typologies` and `localTypologies` in buildLiveCase() so
+ *  it participates in the same HIGH-severity floor-stacking every other
+ *  typology in RISK_FLOOR_TYPOLOGY_IDS does. */
+function detectDeepTraceTypology(trace: LiveTrace): Typology | undefined {
+  const maxDepth = trace.nodes.reduce((m, n) => Math.max(m, n.depth), 0);
+  if (maxDepth < DEEP_TRACE_HOP_THRESHOLD) return undefined;
+
+  const signals = [
+    newSignal(
+      "deep-trace",
+      `Trace reached ${maxDepth} hops from the subject wallet`,
+      "transaction-patterns",
+      NETWORK_SOURCE,
+      true,
+    ),
+  ];
+  const scored = combine(signals);
+  return {
+    id: "deep-trace",
+    name: "Deep Multi-Hop Trace",
+    confidence: scored.score,
+    severity: "HIGH",
+    evidence: `Funds were traced ${maxDepth} hops from the subject wallet`,
+    detail:
+      "The fund-flow trace extends an unusual number of hops without reaching any attributable VASP endpoint, consistent with deliberate layering intended to frustrate tracing. Depth alone doesn't identify a specific technique — it reflects how far the traced value travelled before the trail went cold.",
+    evidenceBasis: scored.contributions.map((c) => ({
+      signalId: c.signal.id,
+      reason: c.signal.reason,
+      fatfCategory: fatfLabel(c.signal.fatfCategory),
+      source: weightSourceLabel(c.signal.weightSource),
+      points: c.points,
+    })),
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1282,6 +1352,17 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   } else {
     localTypologies = detectTypologies(p, cps);
     typologies = localTypologies;
+  }
+  // Hop-depth is invisible to detectTypologies() (it only ever sees the
+  // subject's own direct counterparties), so it's detected here against the
+  // full `trace` and appended to both lists the same way everything above
+  // already flows into scoreRisk() — appended rather than folded into the
+  // branches above so it applies identically whether or not PublicAML is
+  // the score of record for this chain.
+  const deepTrace = detectDeepTraceTypology(trace);
+  if (deepTrace) {
+    typologies = [...typologies, deepTrace];
+    localTypologies = [...localTypologies, deepTrace];
   }
   const riskProfile = scoreRisk(p, cps, typologies, localTypologies);
 
