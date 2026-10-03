@@ -257,6 +257,17 @@ const MIXER_SCORE_FLOOR = 70;
 const HIGH_TYPOLOGY_SCORE_FLOOR = 65;
 const CRITICAL_TYPOLOGY_SCORE_FLOOR = 85;
 
+/** Per additional INDEPENDENT HIGH-severity floor-eligible typology beyond
+ *  the first, how many more points the floor climbs — so a wallet with one
+ *  weak Layering flag and a wallet with five HIGH patterns (Rapid, Layering,
+ *  Peel Chain, Chain Hopping…) plus real sanctioned/blacklisted-cluster
+ *  exposure don't both land on the identical flat 65. Capped at
+ *  HIGH_TYPOLOGY_STACK_CAP, just under the CRITICAL band threshold (85, see
+ *  riskBand() in format.ts), so stacking HIGH signals alone — none of them
+ *  individually CRITICAL — can never read as a CRITICAL score. */
+const HIGH_TYPOLOGY_STACK_BONUS = 4;
+const HIGH_TYPOLOGY_STACK_CAP = 84;
+
 /** Typology ids whose severity floors the score. "cashout" (Exchange
  *  Cash-Out) is deliberately EXCLUDED even though detectTypologies() marks
  *  it HIGH severity: it's HIGH because it hands investigators a lawful
@@ -1076,18 +1087,34 @@ function scoreRiskLocal(p: LiveWalletPayload, cps: Counterparty[], typologies: T
   // severity label this app already showed the investigator.
   let floorCategories: string[] = [];
   let floorReason: string | null = null;
-  for (const t of typologies) {
-    if (!RISK_FLOOR_TYPOLOGY_IDS.has(t.id)) continue;
-    const floor =
-      t.severity === "CRITICAL"
-        ? CRITICAL_TYPOLOGY_SCORE_FLOOR
-        : t.severity === "HIGH"
-          ? HIGH_TYPOLOGY_SCORE_FLOOR
-          : undefined;
-    if (floor === undefined || floor <= score) continue;
-    score = floor;
-    floorCategories = typologyFloorCategories(t.id);
-    floorReason = `${t.name} (${t.severity} severity pattern) — score floored to match`;
+  const floorEligible = typologies.filter((t) => RISK_FLOOR_TYPOLOGY_IDS.has(t.id));
+  const criticalHits = floorEligible.filter((t) => t.severity === "CRITICAL");
+  const highHits = floorEligible.filter((t) => t.severity === "HIGH");
+  if (criticalHits.length) {
+    // Unlike the HIGH branch below, CRITICAL hits don't stack further — one
+    // is already the most severe label this app issues.
+    const floor = CRITICAL_TYPOLOGY_SCORE_FLOOR;
+    if (floor > score) {
+      score = floor;
+      floorCategories = [...new Set(criticalHits.flatMap((t) => typologyFloorCategories(t.id)))];
+      floorReason =
+        criticalHits.length === 1
+          ? `${criticalHits[0]!.name} (CRITICAL severity pattern) — score floored to match`
+          : `${criticalHits.length} CRITICAL severity patterns (${criticalHits.map((t) => t.name).join(", ")}) — score floored to match`;
+    }
+  } else if (highHits.length) {
+    const floor = Math.min(
+      HIGH_TYPOLOGY_STACK_CAP,
+      HIGH_TYPOLOGY_SCORE_FLOOR + (highHits.length - 1) * HIGH_TYPOLOGY_STACK_BONUS,
+    );
+    if (floor > score) {
+      score = floor;
+      floorCategories = [...new Set(highHits.flatMap((t) => typologyFloorCategories(t.id)))];
+      floorReason =
+        highHits.length === 1
+          ? `${highHits[0]!.name} (HIGH severity pattern) — score floored to match`
+          : `${highHits.length} HIGH severity patterns (${highHits.map((t) => t.name).join(", ")}) — score floored to match`;
+    }
   }
   if (floorReason) {
     factors.unshift({
