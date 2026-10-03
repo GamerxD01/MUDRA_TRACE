@@ -273,7 +273,12 @@ const HIGH_TYPOLOGY_STACK_CAP = 84;
  *  it HIGH severity: it's HIGH because it hands investigators a lawful
  *  disclosure route, not because the underlying behaviour is itself risky
  *  — a wallet transacting directly with a regulated exchange is normal and
- *  must not floor its own risk score up just for being attributable. */
+ *  must not floor its own risk score up just for being attributable.
+ *  "peel" (Peel Chain) and "chainhop" (Chain Hopping) are both genuine
+ *  laundering patterns detectTypologies() can mark HIGH, same as mixer/
+ *  bridge/layering — omitting them left a case with both flagged HIGH no
+ *  better off than one with neither, instead of stacking like every other
+ *  HIGH pattern here now does (see HIGH_TYPOLOGY_STACK_BONUS). */
 const RISK_FLOOR_TYPOLOGY_IDS = new Set([
   "mixer",
   "bridge",
@@ -282,6 +287,8 @@ const RISK_FLOOR_TYPOLOGY_IDS = new Set([
   "structuring",
   "velocity",
   "dormancy",
+  "peel",
+  "chainhop",
 ]);
 
 /** Categories a floor-eligible typology id's own severity should also raise,
@@ -302,6 +309,11 @@ function typologyFloorCategories(id: string): string[] {
       return ["Behavioural Risk"];
     case "dormancy":
       return ["Transaction Risk"];
+    case "peel":
+      return ["Behavioural Risk", "Laundering Risk"];
+    case "chainhop":
+      // Mirrors signalCategories()'s own "chainhop" mapping (same file).
+      return ["Cross-Chain Risk", "Laundering Risk"];
     default:
       return [];
   }
