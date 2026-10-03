@@ -36,7 +36,15 @@ export function lastExchange(
       !isDescriptiveLabel(v.entityName),
   );
   if (!eligible.length) return null;
-  const last = eligible.reduce((a, b) => (b.hops > a.hops || (b.hops === a.hops && b.share > a.share) ? b : a));
+  // Depth for "last exchange" must be the DEEPEST sighting of this address
+  // (maxHops), not `hops` — dedupeCandidates() in build.ts collapses `hops`
+  // to the SHALLOWEST sighting across every branch that reached it, which is
+  // correct for "nearest VASP" but wrong here: an exchange also glimpsed via
+  // a shallow/stray branch would otherwise read as shallow overall and lose
+  // to a different entity honestly sitting one hop shallower. Falls back to
+  // `hops` for older saved cases built before maxHops existed.
+  const depth = (v: VaspCandidate) => v.maxHops ?? v.hops;
+  const last = eligible.reduce((a, b) => (depth(b) > depth(a) || (depth(b) === depth(a) && b.share > a.share) ? b : a));
   const first = nearest ?? canonicalNearestVasp(eligible);
   if (!first) return last;
   // Hidden only when it is literally the same wallet as the nearest one; a

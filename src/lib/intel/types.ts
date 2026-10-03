@@ -162,6 +162,17 @@ export interface VaspCandidate {
    *  transfer is tracked upstream (see Counterparty.lastTs in build.ts), so
    *  this is used as an approximation for both first- and last-seen. */
   lastSeenTs?: number;
+  /** The DEEPEST hop count at which this address was ever seen, across every
+   *  branch that reached it — as opposed to `hops`, which dedupeCandidates()
+   *  deliberately collapses to the SHALLOWEST sighting (correct for "nearest
+   *  VASP": you want the earliest point this entity was reached). lastExchange()
+   *  needs the opposite — the furthest point traced funds reached — so it
+   *  must not reuse `hops` for that: an exchange glimpsed once at hop 1 via a
+   *  stray/small branch and again genuinely at hop 7 via the main flow would
+   *  otherwise read as "hop 1" and lose "last exchange" to a different entity
+   *  honestly sitting at hop 6. Optional so older saved cases default to
+   *  `hops` (see lastExchange). */
+  maxHops?: number;
 }
 
 export interface GraphNode {

@@ -1470,6 +1470,7 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
       usd: counterparty.usd,
       txCount: counterparty.txCount,
       lastSeenTs: counterparty.lastTs,
+      maxHops: hops,
     };
   }
 
@@ -1502,6 +1503,11 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
         continue;
       }
       existing.share = Math.min(100, existing.share + c.share);
+      // `hops` deliberately keeps the SHALLOWEST sighting (nearest VASP wants
+      // the earliest reach), but `maxHops` tracks the DEEPEST sighting across
+      // every branch that found this same address, for lastExchange() — see
+      // the field's doc comment in types.ts for why these must stay distinct.
+      existing.maxHops = Math.max(existing.maxHops ?? existing.hops, c.maxHops ?? c.hops);
       existing.hops = Math.min(existing.hops, c.hops);
       existing.evidenceQuality = Math.max(existing.evidenceQuality, c.evidenceQuality);
       existing.servable = Boolean(existing.servable || c.servable);
