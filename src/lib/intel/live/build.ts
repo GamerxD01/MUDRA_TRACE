@@ -867,9 +867,14 @@ const DEEP_TRACE_HOP_THRESHOLD = 6;
  *  specific entity types (mixers, bridges) at the subject's own first hop.
  *  Wired into both `typologies` and `localTypologies` in buildLiveCase() so
  *  it participates in the same HIGH-severity floor-stacking every other
- *  typology in RISK_FLOOR_TYPOLOGY_IDS does. */
-function detectDeepTraceTypology(trace: LiveTrace): Typology | undefined {
-  const maxDepth = trace.nodes.reduce((m, n) => Math.max(m, n.depth), 0);
+ *  typology in RISK_FLOOR_TYPOLOGY_IDS does.
+ *
+ *  This is the categorical badge — a hard threshold, deliberately binary so
+ *  it reads as a clear HIGH-severity finding once crossed. It does NOT by
+ *  itself make depth contribute smoothly below that threshold; see
+ *  hopDepthSignal() below for the continuous version that feeds the overall
+ *  score directly, one hop at a time, independent of this badge. */
+function detectDeepTraceTypology(maxDepth: number): Typology | undefined {
   if (maxDepth < DEEP_TRACE_HOP_THRESHOLD) return undefined;
 
   const signals = [
@@ -897,6 +902,55 @@ function detectDeepTraceTypology(trace: LiveTrace): Typology | undefined {
       source: weightSourceLabel(c.signal.weightSource),
       points: c.points,
     })),
+  };
+}
+
+/** Baseline hop distance at which reaching a counterparty is unremarkable —
+ *  a direct deposit (hop 1) or a single intermediary (hop 2) is how most
+ *  wallets interact with anything, attributable or not. Hops beyond this
+ *  baseline continuously add to the overall risk score via hopDepthSignal()
+ *  below, separately from — and well below — DEEP_TRACE_HOP_THRESHOLD's own
+ *  all-or-nothing HIGH-severity badge. This is what lets a moderately deep
+ *  trace (say 4 hops) nudge the score up a little even before it's deep
+ *  enough to earn the dedicated typology. */
+const HOP_DEPTH_BASELINE = 2;
+
+/** Multiplicative likelihood-ratio bump credited PER hop beyond the
+ *  baseline. Like BEHAVIOURAL_SOURCE/NETWORK_SOURCE elsewhere, this is a
+ *  provisional, unmeasured heuristic — deliberately weak (1.2 is the same
+ *  flat "capped-placeholder" lr every other unmeasured signal in this file
+ *  gets) so it takes several extra hops to move the score meaningfully, and
+ *  it compounds multiplicatively the same way combine() already sums
+ *  log-odds across several distinct triggered signals — one hop further is
+ *  structurally the same kind of "one more independent piece of evidence"
+ *  as one more distinct bridge or one more rapid-forwarding pair. */
+const HOP_DEPTH_LR_PER_HOP = 1.2;
+
+/** Hard cap on how many extra hops are credited, so a pathological trace
+ *  (hundreds of discovered nodes) can't compound this one signal's lr into
+ *  a meaningless number — scores are clamped downstream regardless, but the
+ *  evidence-basis points shown for this one line should stay legible. */
+const HOP_DEPTH_MAX_CREDITED_EXTRA_HOPS = 24;
+
+/** Continuous hop-depth contribution to the overall score: unlike the
+ *  "deep-trace" typology above (a one-time HIGH badge past a hard
+ *  threshold), this is a single signal whose own strength scales with how
+ *  far past HOP_DEPTH_BASELINE the trace actually reached, so a 4-hop trace
+ *  reads as modestly riskier than a 2-hop one, a 6-hop trace more again, and
+ *  so on — "more hops, more added" — rather than jumping only once a fixed
+ *  line is crossed. Built as a plain Signal (not via newSignal()) because
+ *  its likelihood ratio has to be a function of depth, which newSignal()'s
+ *  fixed per-WeightSource lr can't express. */
+function hopDepthSignal(maxDepth: number): Signal | undefined {
+  const extraHops = Math.min(HOP_DEPTH_MAX_CREDITED_EXTRA_HOPS, Math.max(0, maxDepth - HOP_DEPTH_BASELINE));
+  if (extraHops <= 0) return undefined;
+  return {
+    id: "hop-depth",
+    reason: `Trace reached ${maxDepth} hops from the subject wallet (${extraHops} beyond the ${HOP_DEPTH_BASELINE}-hop baseline)`,
+    fatfCategory: "transaction-patterns",
+    weightSource: NETWORK_SOURCE,
+    lr: HOP_DEPTH_LR_PER_HOP ** extraHops,
+    triggered: true,
   };
 }
 
@@ -1002,8 +1056,14 @@ function scoreRiskFromPublicAml(p: LiveWalletPayload, cps: Counterparty[]) {
   };
 }
 
-function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typology[], localTypologies: Typology[] = typologies) {
-  if (!usesPublicAmlScore(p)) return scoreRiskLocal(p, cps, typologies);
+function scoreRisk(
+  p: LiveWalletPayload,
+  cps: Counterparty[],
+  typologies: Typology[],
+  localTypologies: Typology[] = typologies,
+  maxTraceDepth = 0,
+) {
+  if (!usesPublicAmlScore(p)) return scoreRiskLocal(p, cps, typologies, maxTraceDepth);
   // PublicAML's score is the score of record, but on its own it leaves
   // transaction/behavioural/network risk unassessed (shown as 0) and ignores
   // patterns this app detects locally (layering, peel chains, rapid
@@ -1013,8 +1073,12 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
   // typology list already shown in the UI — rather than an independent
   // detectTypologies() re-run here, so the score floor below can never
   // disagree with which typology badges are actually on screen.
+  // Hop-depth (below) flows into `local` the same way regardless of whether
+  // PublicAML or the local pipeline is the score of record for this chain:
+  // it's folded into `local.score`, which then competes in the max() blend
+  // just like every other local signal already does.
   const aml = scoreRiskFromPublicAml(p, cps);
-  const local = scoreRiskLocal(p, cps, localTypologies);
+  const local = scoreRiskLocal(p, cps, localTypologies, maxTraceDepth);
   const score = Math.max(aml.score, local.score);
   const categories = aml.categories.map((c) => ({
     name: c.name,
@@ -1028,9 +1092,15 @@ function scoreRisk(p: LiveWalletPayload, cps: Counterparty[], typologies: Typolo
   return { score, band: band(score), categories, factors };
 }
 
-function scoreRiskLocal(p: LiveWalletPayload, cps: Counterparty[], typologies: Typology[]) {
+function scoreRiskLocal(p: LiveWalletPayload, cps: Counterparty[], typologies: Typology[], maxTraceDepth = 0) {
 
   const signals: Signal[] = [];
+
+  // Continuous hop-depth contribution — see hopDepthSignal()'s doc comment.
+  // Pushed first so it sorts with everything else by points below rather
+  // than always leading or trailing the factors list.
+  const hopDepth = hopDepthSignal(maxTraceDepth);
+  if (hopDepth) signals.push(hopDepth);
 
   // Real sanctions get the OFAC-cited signal; scam/fraud/darknet/ransomware
   // labels get a separate counterparty-risk signal with accurate wording.
@@ -1258,6 +1328,8 @@ function signalCategories(s: Signal): string[] {
       return ["Cross-Chain Risk", "Laundering Risk"];
     case "unattributed":
       return ["Network Risk", "Counterparty Risk"];
+    case "hop-depth":
+      return ["Network Risk", "Laundering Risk"];
     case "rapid":
     case "layering":
       return ["Behavioural Risk", "Laundering Risk"];
@@ -1359,12 +1431,13 @@ export function buildLiveCase(trace: LiveTrace, o: BuildOptions): BuiltLiveCase 
   // already flows into scoreRisk() — appended rather than folded into the
   // branches above so it applies identically whether or not PublicAML is
   // the score of record for this chain.
-  const deepTrace = detectDeepTraceTypology(trace);
+  const maxTraceDepth = trace.nodes.reduce((m, n) => Math.max(m, n.depth), 0);
+  const deepTrace = detectDeepTraceTypology(maxTraceDepth);
   if (deepTrace) {
     typologies = [...typologies, deepTrace];
     localTypologies = [...localTypologies, deepTrace];
   }
-  const riskProfile = scoreRisk(p, cps, typologies, localTypologies);
+  const riskProfile = scoreRisk(p, cps, typologies, localTypologies, maxTraceDepth);
 
   /* ---- transactions ---- */
   const transactions: Transaction[] = p.transfers.map((t, i) => {
